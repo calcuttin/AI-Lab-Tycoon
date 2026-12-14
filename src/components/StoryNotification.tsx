@@ -1,11 +1,14 @@
 import CharacterPortrait from "./CharacterPortrait";
+import { RivalReply, Stars } from "./ValleyNews";
 import { useEffect } from "react";
 import { useGameStore } from "../store/gameStore";
+import LaunchArt from "./LaunchArt";
 import { getCharacter } from "../data/characters";
 import { Modal, Badge, Button } from "./ui/Primitives";
 
 export default function StoryNotification() {
   const milestone = useGameStore((s) => s.activeStoryMilestone);
+  const product = useGameStore((s) => s.shippedProducts[0]);
   const sync = useGameStore((s) => s.syncStoryMilestones);
   const dismiss = useGameStore((s) => s.dismissStoryMilestone);
   const money = useGameStore((s) => s.money);
@@ -19,6 +22,31 @@ export default function StoryNotification() {
     sync();
   }, [money, reputation, employees, projects, research, sync]);
   if (!milestone) return null;
+  if (milestone.id === "first-ship" && product) {
+    return (
+      <Modal title="First launch" onClose={dismiss}>
+        <div className="modal-body launch-report">
+          <LaunchArt />
+          <span className="eyebrow">MISSION COMPLETE · +{milestone.reward?.reputation} REP</span>
+          <h3>{product.name} is live!</h3>
+          {product.reception ? (
+            <div className="first-review">
+              <Stars score={product.reception.stars} />
+              <p>“{product.reception.reviews[0].text}”</p>
+              <RivalReply review={product.reception} />
+            </div>
+          ) : <p>{milestone.characterDialogue?.text}</p>}
+          <dl className="launch-stats">
+            {product.launchRevenue != null && <div><dt>Launch sales</dt><dd>${product.launchRevenue.toLocaleString()}</dd></div>}
+            <div><dt>Base income</dt><dd>${product.dailyRevenue}/day</dd></div>
+            {product.quality != null && <div><dt>Quality</dt><dd>{product.quality.toFixed(1)}/10</dd></div>}
+          </dl>
+          {product.reception && <p>Earned {product.reception.shareGain.toFixed(2)} market share points. Follow up in Projects.</p>}
+          <Button variant="primary" icon="arrow" onClick={dismiss}>Back to building</Button>
+        </div>
+      </Modal>
+    );
+  }
   const character = milestone.characterDialogue
     ? getCharacter(milestone.characterDialogue.characterId)
     : null;

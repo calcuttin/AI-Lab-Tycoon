@@ -1,33 +1,36 @@
-import { useState } from "react";
 import { useGameStore } from "../store/gameStore";
+import { useTeamAssignment } from "../hooks/useTeamAssignment";
 import Icon from "./ui/Icon";
-export default function TutorialOverlay() {
-  const [dismissed, setDismissed] = useState(() => {
-    try {
-      return localStorage.getItem("aiLabTycoon_founderHint") === "dismissed";
-    } catch {
-      return false;
-    }
-  });
-  const projects = useGameStore((s) => s.projects.length);
-  const days = useGameStore((s) => s.daysPlayed);
-  if (dismissed || projects > 0 || days > 2) return null;
+import LaunchArt from "./LaunchArt";
+
+export default function LaunchChecklist() {
+  const hasTeam = useGameStore((s) => s.employees.length > 0);
+  const project = useGameStore((s) => s.projects.find((p) => p.team.length) ?? s.projects[0]);
+  const paused = useGameStore((s) => s.isPaused);
+  const { getTeamImpact } = useTeamAssignment(project ?? null);
+  const days = project && getTeamImpact(project).etaDays;
+  const step = !hasTeam ? 0 : !days ? 1 : 2;
   return (
-    <div className="founder-hint">
-      <Icon name="research" size={17} />
-      <span>
-        <strong>Founder tip</strong> Start a project and hire or assign your
-        team. Press Space when you’re ready to run.
-      </span>
-      <button
-        aria-label="Dismiss founder tip"
-        onClick={() => {
-          setDismissed(true);
-          localStorage.setItem("aiLabTycoon_founderHint", "dismissed");
-        }}
-      >
-        <Icon name="close" size={15} />
-      </button>
-    </div>
+    <section className="inspector-card launch-checklist">
+      <LaunchArt />
+      <div>
+        <span className="eyebrow">FIRST LAUNCH · +5 REP</span>
+        <h2>From garage to market</h2>
+        <ol>
+          {["Hire a teammate", "Staff a project", "Ship your product"].map((label, i) => (
+            <li key={label} aria-current={i === step ? "step" : undefined}>
+              <span>{i < step ? <><Icon name="check" size={14} /><span className="sr-only">Complete</span></> : i+1}</span>
+              {label}
+            </li>
+          ))}
+        </ol>
+        {project && days && (
+          <>
+            <div className="ui-progress"><div style={{width: `${100 * project.progress / project.maxProgress}%`}} /></div>
+            <p>{paused ? "Paused · " : ""}{days} {days === 1 ? "day" : "days"} to launch at current pace</p>
+          </>
+        )}
+      </div>
+    </section>
   );
 }

@@ -22,7 +22,7 @@ export default function NotificationToast() {
 
   return (
     <div
-      className="fixed top-20 right-4 z-[400] space-y-3"
+      className="fixed bottom-4 right-4 z-[400] space-y-2 pointer-events-none"
       style={{ fontFamily: 'var(--font-pixel)' }}
       aria-live="polite"
       aria-atomic="true"
@@ -48,7 +48,8 @@ export default function NotificationToast() {
               boxShadow: 'none',
               color: color.text,
               minWidth: 280,
-              maxWidth: 400,
+              maxWidth: 'min(400px, calc(100vw - 32px))',
+              overflowWrap: 'anywhere',
               animation: 'slideInRight 0.3s ease-out',
             }}
           >

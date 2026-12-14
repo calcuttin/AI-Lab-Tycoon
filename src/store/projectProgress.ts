@@ -60,6 +60,9 @@ export function computeProjectDailyProgress(
     dailyProgress += Math.floor(totalResSkill / team.length / 2);
   }
 
+  // Successive integer multipliers can round a junior team's entire day away.
+  dailyProgress = Math.max(1, dailyProgress);
+
   const qualityPerDay = Math.min(
     0.12,
     (totalCreSkill / team.length + (totalResSkill / team.length) * 0.6) / 120,

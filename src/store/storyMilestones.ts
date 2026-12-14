@@ -7,6 +7,8 @@ export function evaluateStoryTrigger(milestone: StoryMilestone, state: GameState
   switch (type) {
     case 'money':
       return state.money >= value;
+    case 'revenue':
+      return state.totalRevenueEver >= value;
     case 'reputation':
       return state.reputation >= value;
     case 'employees':

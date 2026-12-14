@@ -1,4 +1,3 @@
-import EmployeePortrait from "./EmployeePortrait";
 import { useState } from 'react';
 import { useGameStore } from '../store/gameStore';
 import type { Employee } from '../store/gameStore';
@@ -22,7 +21,7 @@ export default function EmployeeTraining() {
     if (!selectedEmployee || !selectedSkill) return;
     
     const employee = employees.find(e => e.id === selectedEmployee);
-    if (!employee) return;
+    if (!employee || employee.career?.request || employee.career?.leaveUntil) return;
 
     const cost = trainingCosts[selectedSkill];
     if (money < cost) {
@@ -81,6 +80,7 @@ export default function EmployeeTraining() {
               {employees.map((emp) => (
                 <button
                   key={emp.id}
+                  disabled={!!emp.career?.leaveUntil || !!emp.career?.request}
                   onClick={() => setSelectedEmployee(emp.id)}
                   className="w-full p-3 rounded-lg text-left transition-all "
                   style={{
@@ -91,15 +91,17 @@ export default function EmployeeTraining() {
                     boxShadow: 'none',
                   }}
                 >
-                  <span className="staff-choice-identity"><EmployeePortrait employee={emp} /><strong style={{ fontSize: 12 }}>{emp.name.toUpperCase()}</strong></span>
-                  <div style={{ fontSize: 10, color: '#a7b39d' }}>{emp.role}</div>
+                  <div style={{ fontSize: 12, fontWeight: 'bold', color: '#fff', marginBottom: 2 }}>
+                    {emp.name.toUpperCase()}
+                  </div>
+                  <div style={{ fontSize: 10, color: '#a7b39d' }}>{emp.role}{emp.career?.leaveUntil ? " · On leave" : emp.career?.request ? " · Review request first" : ""}</div>
                 </button>
               ))}
             </div>
           </div>
 
           {/* Skill selection */}
-          {selectedEmployee && (
+          {employees.some(e => e.id === selectedEmployee && !e.career?.leaveUntil && !e.career?.request) && (
             <div
               className="p-5 rounded-lg"
               style={{

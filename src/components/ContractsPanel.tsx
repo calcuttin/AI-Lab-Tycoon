@@ -2,7 +2,7 @@ import { useGameStore } from '../store/gameStore';
 import type { Contract } from '../data/contracts';
 
 export default function ContractsPanel() {
-  const employees = useGameStore((state) => state.employees);
+  const employees = useGameStore((state) => state.employees).filter(e => !e.career?.leaveUntil);
   const contracts = useGameStore((state) => state.contracts);
   const acceptContract = useGameStore((state) => state.acceptContract);
   const activeContract = contracts.find((contract) => contract.status === 'active') ?? null;

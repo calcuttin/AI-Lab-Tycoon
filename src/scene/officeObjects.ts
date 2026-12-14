@@ -1,27 +1,36 @@
 import * as THREE from "three";
-import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 // Original, editable game assets. Units are meters; Y is up.
 export class OfficeObjects {
   private materials = new Map<string, THREE.MeshStandardMaterial>();
   private geometries = new Map<string, THREE.BufferGeometry>();
-  private propSlots: { shell: THREE.Group; kind: string }[] = [];
-  private retiredProps: THREE.Object3D[] = [];
-  private detailRoot: THREE.Object3D | null = null;
-  private disposed = false;
-  private screenTick = -1;
-  readonly fans: THREE.Object3D[] = [];
-  readonly foliage: { object: THREE.Object3D; rest: number; phase: number }[] = [];
+  private lamps = new Map<string, THREE.MeshBasicMaterial>();
+  private motions: ((time: number) => void)[] = [];
+
+  staffMaterial() {
+    const key = "employee-fabric";
+    if (!this.materials.has(key))
+      this.materials.set(key, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84 }));
+    return this.materials.get(key)!;
+  }
+
+  glow(color: string) {
+    if (!this.lamps.has(color)) this.lamps.set(color, new THREE.MeshBasicMaterial({ color }));
+    return this.lamps.get(color)!;
+  }
+
+  animate(object: THREE.Object3D, motion: (time: number) => void) {
+    object.userData.moving = true;
+    this.motions.push(motion);
+    motion(0);
+  }
+
+  tick(time: number) {
+    this.motions.forEach(motion => motion(time));
+  }
+
   readonly animatedScreens: THREE.MeshStandardMaterial[] = [];
   readonly leds: THREE.Mesh[] = [];
-  readonly people: {
-    group: THREE.Group;
-    arms: THREE.Group[];
-    head: THREE.Object3D;
-    phase: number;
-    working: boolean;
-  }[] = [];
   readonly steam: THREE.Mesh[] = [];
 
   material(color: string, roughness = 0.7, metalness = 0) {
@@ -31,7 +40,6 @@ export class OfficeObjects {
         key,
         new THREE.MeshStandardMaterial({ color, roughness, metalness }),
       );
-    this.materials.get(key)!.name = color;
     return this.materials.get(key)!;
   }
   mesh(
@@ -62,22 +70,8 @@ export class OfficeObjects {
     metalness = 0,
   ) {
     const key = `b/${w}/${h}/${d}`;
-    if (!this.geometries.has(key)) {
-      const rounded = Math.min(w, h, d) > 0.075 && Math.max(w, h, d) < 4;
-      const geometry = rounded
-        ? new RoundedBoxGeometry(w, h, d, 2, Math.min(0.045, Math.min(w, h, d) * 0.22))
-        : new THREE.BoxGeometry(w, h, d);
-      const position = geometry.getAttribute('position');
-      const normal = geometry.getAttribute('normal');
-      const uv = geometry.getAttribute('uv');
-      for (let i = 0; i < position.count; i++) {
-        const nx = Math.abs(normal.getX(i)), ny = Math.abs(normal.getY(i)), nz = Math.abs(normal.getZ(i));
-        if (ny >= nx && ny >= nz) uv.setXY(i, position.getX(i), position.getZ(i));
-        else if (nx > nz) uv.setXY(i, position.getZ(i), position.getY(i));
-        else uv.setXY(i, position.getX(i), position.getY(i));
-      }
-      this.geometries.set(key, geometry);
-    }
+    if (!this.geometries.has(key))
+      this.geometries.set(key, new THREE.BoxGeometry(w, h, d));
     return this.mesh(
       parent,
       this.geometries.get(key)!,
@@ -169,7 +163,7 @@ export class OfficeObjects {
       ctx.fillRect(0, 0, 768, 384);
       ctx.fillStyle = dark ? "#d6f293" : "#263b32";
       ctx.font = "bold 66px sans-serif";
-      ctx.fillText(text, 45, 155);
+      ctx.fillText(text, 45, 155, 680);
       ctx.font = "24px sans-serif";
       ctx.fillText(subtext, 48, 218);
       ctx.strokeStyle = dark ? "#657963" : "#bdc4b8";
@@ -197,36 +191,41 @@ export class OfficeObjects {
     this.box(parent, x, y + 0.06, z, 0.36, 0.04, 0.24, "#4c5255", 0.35, 0.5);
     this.box(parent, x, y + 0.25, z, 0.045, 0.4, 0.04, "#4c5255", 0.35, 0.5);
     this.box(parent, x, y + 0.51, z, 0.84, 0.52, 0.065, "#20272c", 0.45, 0.2);
-    const map = this.texture(256, 160, (ctx) => {
-      ctx.fillStyle = "#142329";
-      ctx.fillRect(0, 0, 256, 160);
-      ctx.fillStyle = "#293c42";
-      ctx.fillRect(0, 0, 256, 16);
-      ctx.fillRect(0, 18, 43, 142);
-      for (let i = 0; i < 11; i++) {
-        ctx.fillStyle = ["#81cbbc", "#d4bc80", "#8e9fbc", "#71949b"][
-          (i + index) % 4
-        ];
-        ctx.fillRect(
-          52 + (i % 3) * 8,
-          26 + i * 9,
-          30 + ((i * 23 + index * 17) % 132),
-          3,
-        );
-      }
-    });
-    const material = new THREE.MeshStandardMaterial({
-      map,
-      emissiveMap: map,
-      emissive: "#a3d8d2",
-      emissiveIntensity: 0.55,
-      roughness: 0.25,
-    });
-    this.animatedScreens.push(material);
+    // Reuse the four code patterns across the floor.
+    const key = "monitor/" + (index % 4);
+    if (!this.materials.has(key)) {
+      const map = this.texture(256, 160, (ctx) => {
+        ctx.fillStyle = "#142329";
+        ctx.fillRect(0, 0, 256, 160);
+        ctx.fillStyle = "#293c42";
+        ctx.fillRect(0, 0, 256, 16);
+        ctx.fillRect(0, 18, 43, 142);
+        for (let i = 0; i < 14; i++) {
+          ctx.fillStyle = ["#81cbbc", "#d4bc80", "#8e9fbc", "#71949b"][
+            (i + index) % 4
+          ];
+          ctx.fillRect(
+            52 + (i % 3) * 8,
+            26 + i * 9,
+            30 + ((i * 23 + index * 17) % 132),
+            3,
+          );
+        }
+      });
+      const material = new THREE.MeshStandardMaterial({
+        map,
+        emissiveMap: map,
+        emissive: "#a3d8d2",
+        emissiveIntensity: 0.55,
+        roughness: 0.25,
+      });
+      this.materials.set(key, material);
+      this.animatedScreens.push(material);
+    }
     this.mesh(
       parent,
       new THREE.PlaneGeometry(0.78, 0.45),
-      material,
+      this.materials.get(key)!,
       x,
       y + 0.51,
       z + 0.035,
@@ -234,7 +233,7 @@ export class OfficeObjects {
   }
   chair(parent: THREE.Object3D, x: number, z: number, color = "#4c6062") {
     const group = this.group(parent, x, z);
-    this.propSlots.push({ shell: group, kind: "ChairShell" });
+    group.userData.part="detail";
     this.cylinder(group, 0, 0.28, 0, 0.035, 0.045, 0.44, "#343c40");
     for (let i = 0; i < 5; i++) {
       const a = (i * Math.PI * 2) / 5;
@@ -292,13 +291,11 @@ export class OfficeObjects {
   ) {
     const group = this.group(parent, x, z);
     const h = standing ? 1.12 : 0.82;
-    const shell = this.group(group, 0, 0);
-    if (!standing) this.propSlots.push({ shell, kind: 'DeskShell' });
     for (const a of [-0.72, 0.72])
       for (const b of [-0.31, 0.31])
-        this.box(shell, a, h / 2, b, 0.045, h, 0.045, "#4b4b47", 0.4, 0.4);
+        this.box(group, a, h / 2, b, 0.045, h, 0.045, "#4b4b47", 0.4, 0.4);
     this.box(
-      shell,
+      group,
       0,
       h,
       0,
@@ -306,11 +303,11 @@ export class OfficeObjects {
       0.075,
       0.84,
       upgraded ? "#b99562" : "#b9a17f",
-    );
+    ).userData.part="body";
     // Edge banding and individual grain lines catch the sun.
     for (let i = 0; i < 7; i++)
       this.box(
-        shell,
+        group,
         0,
         h + 0.038,
         -0.35 + i * 0.11,
@@ -318,7 +315,7 @@ export class OfficeObjects {
         0.001,
         0.005,
         i % 2 ? "#ae906a" : "#c3a881",
-      );
+      ).userData.part="body";
     this.monitor(group, upgraded ? -0.35 : 0, h + 0.04, -0.18, index);
     if (upgraded) {
       const second = this.group(group, 0.48, -0.13, -0.2);
@@ -357,96 +354,13 @@ export class OfficeObjects {
     this.mug(group, -0.65, h + 0.04, 0.12);
     this.box(group, -0.51, h / 2, -0.17, 0.21, 0.48, 0.42, "#343d40");
     this.box(group, -0.51, h / 2 + 0.15, 0.045, 0.12, 0.02, 0.007, "#7db9a5");
-    if (!standing)
-      this.chair(group, 0, 0.87, index % 2 ? "#62664f" : "#536b69");
-    if (index % 2 === 0) {
-      const lamp = this.group(group, 0.65, -0.25);
-      lamp.position.y = h + 0.04;
-      lamp.rotation.y = -0.4;
-      this.propSlots.push({ shell: lamp, kind: 'DeskLamp' });
-    }
-    return { group, standing };
-  }
-  person(
-    parent: THREE.Object3D,
-    index: number,
-    working: boolean,
-    standing = false,
-  ) {
-    const group = this.group(parent, 0, 0.84, Math.PI);
-    const skin = ["#cda07c", "#8c5d45", "#dfbca1", "#ba8462"][index % 4];
-    const shirt = ["#5b7773", "#d0ad70", "#606f96", "#bc795f", "#76766c"][
-      index % 5
-    ];
-    const seat = standing ? 0.5 : 0;
-    this.box(group, -0.12, 0.29 + seat, -0.02, 0.15, 0.48, 0.17, "#374451");
-    this.box(group, 0.12, 0.29 + seat, -0.02, 0.15, 0.48, 0.17, "#374451");
-    this.box(group, -0.12, 0.075, 0.055, 0.18, 0.12, 0.32, "#dfddd3");
-    this.box(group, 0.12, 0.075, 0.055, 0.18, 0.12, 0.32, "#dfddd3");
-    const torso = this.sphere(group, 0, 0.83 + seat * 0.5, 0, 0.29, shirt);
-    torso.scale.set(0.86, 1.25, 0.67);
-    this.cylinder(group, 0, 1.14 + seat * 0.5, 0, 0.07, 0.07, 0.14, skin);
-    const headPartsStart = new Set(group.children);
-    const head = this.sphere(group, 0, 1.36 + seat * 0.5, 0.025, 0.19, skin);
-    head.scale.set(0.86, 1.08, 0.94);
-    const hair = this.sphere(
-      group,
-      0,
-      1.47 + seat * 0.5,
-      -0.02,
-      0.18,
-      index % 3 ? "#3d302b" : "#806447",
-    );
-    hair.scale.set(1, 0.62, 1);
-    for (const side of [-1, 1]) {
-      this.sphere(
-        group,
-        side * 0.07,
-        1.37 + seat * 0.5,
-        0.184,
-        0.018,
-        "#3b3530",
-      );
-    }
-    const headRig = new THREE.Group();
-    headRig.position.copy(head.position);
-    const headParts = group.children.filter((part) => !headPartsStart.has(part));
-    group.add(headRig);
-    headParts.forEach((part) => { part.position.sub(headRig.position); headRig.add(part); });
-    const arms: THREE.Group[] = [];
-    for (const side of [-1, 1]) {
-      const arm = this.group(group, side * 0.24, 0);
-      arm.position.y = 0.97 + seat * 0.5;
-      const sleeve = this.cylinder(
-        arm,
-        0,
-        -0.14,
-        0.02,
-        0.075,
-        0.07,
-        0.3,
-        shirt,
-      );
-      sleeve.rotation.x = -0.3;
-      const forearm = this.cylinder(
-        arm,
-        0,
-        -0.26,
-        0.16,
-        0.047,
-        0.05,
-        0.27,
-        skin,
-      );
-      forearm.rotation.x = Math.PI / 2;
-      this.sphere(arm, 0, -0.26, 0.3, 0.06, skin);
-      arms.push(arm);
-    }
-    this.people.push({ group, arms, head: headRig, phase: index * 1.7, working });
-    return group;
+    const chair = standing ? undefined : this.chair(group, 0, 0.87, index % 2 ? "#62664f" : "#536b69");
+    if (chair) chair.userData.moving = true;
+    return { group, standing, chair };
   }
   plant(parent: THREE.Object3D, x: number, z: number, size = 1) {
     const group = this.group(parent, x, z);
+    group.userData.part="keep";
     group.scale.setScalar(size);
     this.cylinder(group, 0, 0.24, 0, 0.25, 0.18, 0.45, "#d5c6ac");
     this.cylinder(group, 0, 0.47, 0, 0.23, 0.23, 0.02, "#544b34");
@@ -474,7 +388,6 @@ export class OfficeObjects {
       );
       leaf.scale.set(0.65, 1.4, 0.25);
       leaf.rotation.set(0.5, angle, -0.5);
-      this.foliage.push({ object: leaf, rest: -0.5, phase: i * 1.7 + x });
     }
   }
   server(parent: THREE.Object3D, x: number, z: number, level = 1) {
@@ -532,10 +445,10 @@ export class OfficeObjects {
   }
   coffee(parent: THREE.Object3D, x: number, z: number, kitchen = false) {
     const group = this.group(parent, x, z);
-    this.box(group, 0, 0.45, 0, 1.65, 0.9, 0.7, "#849083");
-    this.box(group, 0, 0.93, 0, 1.74, 0.07, 0.8, "#dad6c8");
+    this.box(group, 0, 0.45, 0, 1.65, 0.9, 0.7, "#849083").userData.part="body";
+    this.box(group, 0, 0.93, 0, 1.74, 0.07, 0.8, "#dad6c8").userData.part="detail";
     for (const a of [-0.52, 0, 0.52]) {
-      this.box(group, a, 0.43, 0.36, 0.49, 0.78, 0.025, "#919c8d");
+      this.box(group, a, 0.43, 0.36, 0.49, 0.78, 0.025, "#919c8d").userData.part="body";
       this.box(group, a, 0.73, 0.39, 0.16, 0.018, 0.03, "#455047");
     }
     this.box(group, -0.38, 1.18, -0.1, 0.45, 0.45, 0.42, "#3c4646", 0.3, 0.5);
@@ -575,7 +488,7 @@ export class OfficeObjects {
     for (const a of [-1, 1])
       this.box(group, a, 0.64, 0, 0.2, 0.42, 0.87, color);
     for (const a of [-0.5, 0.5])
-      this.box(group, a, 0.59, 0.01, 0.86, 0.13, 0.63, "#c28a5c");
+      this.box(group, a, 0.59, 0.01, 0.86, 0.13, 0.63, "#c28a5c").userData.part="detail";
     const pillow = this.box(
       group,
       -0.65,
@@ -586,12 +499,13 @@ export class OfficeObjects {
       0.13,
       "#d3cbaa",
     );
+    pillow.userData.part="detail";
     pillow.rotation.z = 0.2;
     return group;
   }
   meeting(parent: THREE.Object3D, x: number, z: number) {
     const group = this.group(parent, x, z);
-    this.box(group, 0, 0.8, 0, 1.8, 0.08, 1.1, "#b29b79");
+    this.box(group, 0, 0.8, 0, 1.8, 0.08, 1.1, "#b29b79").userData.part="body";
     for (const a of [-0.6, 0.6])
       this.box(group, a, 0.4, 0, 0.075, 0.8, 0.6, "#535d56");
     this.chair(group, -0.5, 0.9);
@@ -633,65 +547,13 @@ export class OfficeObjects {
     }
     return group;
   }
-  animateScreens(time: number) {
-    const tick = Math.floor(time * 4);
-    if (tick === this.screenTick) return;
-    this.screenTick = tick;
-    this.animatedScreens.forEach((material, index) => {
-      const map = material.map;
-      const canvas = map?.image;
-      if (!(canvas instanceof HTMLCanvasElement)) return;
-      const ctx = canvas.getContext('2d');
-      if (!ctx || !map) return;
-      ctx.fillStyle = '#142329'; ctx.fillRect(45, 128, 211, 32);
-      ctx.fillStyle = '#71949b'; ctx.fillRect(53, 135, 38 + ((tick + index * 17) % 105), 3);
-      if (tick % 4 < 2) { ctx.fillStyle = '#e6d292'; ctx.fillRect(60 + ((tick + index * 17) % 105), 133, 2, 7); }
-      ctx.fillStyle = '#293c42'; ctx.fillRect(0, 151, 256, 9);
-      ctx.fillStyle = '#87baa0'; ctx.fillRect(5, 154, 20 + (tick + index * 11) % 70, 3);
-      map.needsUpdate = true;
-    });
-  }
-  floorFan(parent: THREE.Object3D, x: number, z: number) {
-    const body = this.group(parent, x, z, -0.3);
-    this.propSlots.push({ shell: body, kind: 'FloorFan' });
-    const rotor = this.group(body, 0, 0);
-    rotor.position.y = 0.91;
-    // This child is populated separately so it can rotate around its real hub.
-    this.propSlots.push({ shell: rotor, kind: 'FanRotor' });
-    this.fans.push(rotor);
-  }
-  async loadDetails(onReady: () => void) {
-    try {
-      const gltf = await new GLTFLoader().loadAsync('/models/office-props.glb');
-      if (this.disposed) { this.dispose(gltf.scene); return; }
-      this.detailRoot = gltf.scene;
-      for (const { shell, kind } of this.propSlots) {
-        const source = gltf.scene.getObjectByName(kind);
-        if (!source) continue;
-        // Retain nested slots (the fan rotor) while replacing placeholder geometry.
-        for (const child of [...shell.children]) {
-          if (this.propSlots.some((slot) => slot.shell === child)) continue;
-          shell.remove(child); this.retiredProps.push(child);
-        }
-        const model = source.clone(true);
-        model.position.set(0, 0, 0);
-        model.traverse((o) => {
-          if (o instanceof THREE.Mesh) { o.castShadow = true; o.receiveShadow = true; }
-        });
-        shell.add(model);
-      }
-      onReady();
-    } catch {
-      // Original furniture remains fully usable if the optional detail pack fails.
-    }
-  }
   dispose(root: THREE.Object3D) {
-    this.disposed = true;
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
     const textures = new Set<THREE.Texture>();
-    const roots = [root, ...this.retiredProps, ...(this.detailRoot ? [this.detailRoot] : [])];
-    roots.forEach((item) => item.traverse((object) => {
+    root.traverse((object) => {
+      if (object instanceof THREE.InstancedMesh) object.dispose();
+      if (object instanceof THREE.SkinnedMesh) object.skeleton.dispose();
       if (object instanceof THREE.Mesh) {
         geometries.add(object.geometry);
         for (const material of Array.isArray(object.material)
@@ -702,11 +564,10 @@ export class OfficeObjects {
             if (value instanceof THREE.Texture) textures.add(value);
         }
       }
-    }));
-    this.geometries.forEach((g) => geometries.add(g));
-    this.materials.forEach((m) => materials.add(m));
+    });
     geometries.forEach((g) => g.dispose());
     materials.forEach((m) => m.dispose());
     textures.forEach((t) => t.dispose());
+    this.materials.clear();
   }
 }

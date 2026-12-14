@@ -1,3 +1,5 @@
+import { officeOrder, type OfficeSizeId } from './officeLayouts';
+
 // Room types for the SimCity-style office building system
 
 export type RoomTypeId =
@@ -15,7 +17,7 @@ export type RoomTypeId =
   | 'game_room'
   | 'meditation_room';
 
-export type OfficeSizeType = 'hacker_den' | 'small' | 'medium' | 'large' | 'campus';
+export type OfficeSizeType = OfficeSizeId;
 
 export interface RoomEffects {
   productivityBonus?: number;      // % bonus to project progress
@@ -49,9 +51,12 @@ export interface RoomType {
 // Grid dimensions for each office size
 export const officeGridSizes: Record<OfficeSizeType, { width: number; height: number; maxRooms: number }> = {
   hacker_den: { width: 4, height: 3, maxRooms: 3 },
+  house: { width: 5, height: 4, maxRooms: 5 },
   small: { width: 6, height: 4, maxRooms: 6 },
+  half: { width: 7, height: 5, maxRooms: 8 },
   medium: { width: 8, height: 5, maxRooms: 10 },
   large: { width: 10, height: 6, maxRooms: 15 },
+  building: { width: 11, height: 7, maxRooms: 20 },
   campus: { width: 12, height: 8, maxRooms: 24 },
 };
 
@@ -259,7 +264,7 @@ export function getRoomTypeById(id: RoomTypeId): RoomType | undefined {
 }
 
 export function getRoomsForOfficeSize(officeSize: OfficeSizeType, employeeCount: number): RoomType[] {
-  const sizeOrder: OfficeSizeType[] = ['hacker_den', 'small', 'medium', 'large', 'campus'];
+  const sizeOrder = officeOrder;
   const currentSizeIndex = sizeOrder.indexOf(officeSize);
 
   return roomTypes.filter((room) => {

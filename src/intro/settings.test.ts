@@ -14,13 +14,21 @@ describe('intro settings', () => {
     localStorage.clear();
   });
 
+  it('keeps office movies independent of launch and sound settings', () => {
+    saveIntroSettings({ skipIntro: true });
+    expect(loadIntroSettings().playMoves).toBe(true);
+    saveIntroSettings({ playMoves: false });
+    saveIntroSettings({ introMuted: true });
+    expect(loadIntroSettings().playMoves).toBe(false);
+  });
+
   it('defaults skipIntro and introMuted to false', () => {
-    expect(loadIntroSettings()).toEqual({ skipIntro: false, introMuted: false });
+    expect(loadIntroSettings()).toEqual({ skipIntro: false, introMuted: false, playMoves: true });
   });
 
   it('persists partial setting updates', () => {
     saveIntroSettings({ skipIntro: true });
-    expect(loadIntroSettings()).toEqual({ skipIntro: true, introMuted: false });
+    expect(loadIntroSettings()).toEqual({ skipIntro: true, introMuted: false, playMoves: true });
   });
 
   it('detects saved games', () => {
@@ -42,6 +50,6 @@ describe('intro settings', () => {
 
   it('returns defaults when settings JSON is invalid', () => {
     localStorage.setItem(SETTINGS_KEY, 'not-json');
-    expect(loadIntroSettings()).toEqual({ skipIntro: false, introMuted: false });
+    expect(loadIntroSettings()).toEqual({ skipIntro: false, introMuted: false, playMoves: true });
   });
 });

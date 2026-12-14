@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useGameStore } from "../store/gameStore";
 import { showNotification } from "../systems/feedback";
 import { getAudioManager } from "../systems/audio";
+import WelcomePanel from "./WelcomePanel";
 import IntroSettingsModal from "./IntroSettingsModal";
 import { Button } from "./ui/Primitives";
 
@@ -15,6 +16,7 @@ export default function TopBar({
   const paused = useGameStore((s) => s.isPaused);
   const [muted, setMuted] = useState(getAudioManager().isMuted());
   const [settings, setSettings] = useState(false);
+  const [help, setHelp] = useState(false);
   const [menu, setMenu] = useState(false);
   return (
     <header className="topbar">
@@ -78,6 +80,9 @@ export default function TopBar({
           />
           {menu && (
             <div className="game-menu">
+              <Button onClick={() => { setMenu(false); setHelp(true); }}>
+                How to play
+              </Button>
               <Button
                 onClick={() => {
                   setSettings(true);
@@ -107,6 +112,7 @@ export default function TopBar({
           )}
         </div>
       </div>
+      {help && <WelcomePanel onClose={() => setHelp(false)} />}
       {settings && (
         <IntroSettingsModal
           onClose={() => setSettings(false)}

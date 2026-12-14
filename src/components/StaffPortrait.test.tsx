@@ -1,9 +1,10 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
+import { generateRandomEmployee } from '../data/recruiting';
 import EmployeesPanel from './EmployeesPanel';
 import EmployeePortrait from './EmployeePortrait';
-import { chooseStaffPortraitId, getStaffPortraitId, staffPortraitIds } from '../data/staffPortraits';
+import { chooseStaffPortraitId, getStaffPortraitId } from '../data/staffPortraits';
 import { useGameStore } from '../store/gameStore';
 
 let host: HTMLDivElement, root: Root;
@@ -19,16 +20,26 @@ it('keeps a candidate face through hiring, saving, and loading', () => {
   vi.spyOn(Math, 'random').mockReturnValue(0.999999);
   act(() => root.render(<EmployeesPanel />));
   act(() => [...host.querySelectorAll('button')].find(b=>b.textContent?.includes('Find talent'))!.click());
-  const source=host.querySelector('dialog img[src*="/images/staff/"]')!.getAttribute('src');
-  expect(source).toContain('/images/staff/');
+  const source=host.querySelector('dialog .staff-portrait')!.getAttribute('style');
+  expect(source).toContain('/team/portraits-');
   act(() => [...host.querySelectorAll<HTMLButtonElement>('dialog button')].find(b=>b.textContent?.startsWith('Hire '))!.click());
-  expect(host.querySelector('.employee-card img[src*="/images/staff/"]')!.getAttribute('src')).toBe(source);
+  expect(host.querySelector('.employee-card .staff-portrait')!.getAttribute('style')).toBe(source);
   const employee=useGameStore.getState().employees[0];
-  expect(staffPortraitIds).toContain(employee.portraitId);
-  expect(employee.portraitId).toBe('staff-100');
+  expect(employee.portrait).toBeDefined();
   act(() => { useGameStore.getState().saveGame(); useGameStore.setState({ employees:[] }); useGameStore.getState().loadGame(); });
-  expect(useGameStore.getState().employees[0].portraitId).toBe(employee.portraitId);
-  expect(host.querySelector('.employee-card img[src*="/images/staff/"]')!.getAttribute('src')).toBe(source);
+  expect(useGameStore.getState().employees[0].portrait).toBe(employee.portrait);
+  expect(host.querySelector('.employee-card .staff-portrait')!.getAttribute('style')).toBe(source);
+});
+it('preserves portraits assigned by the previous production version', () => {
+  const store = useGameStore.getState();
+  store.addEmployee({ ...generateRandomEmployee(), portrait: undefined, portraitId: 'staff-100' });
+  store.saveGame();
+  useGameStore.setState({ employees: [] });
+  expect(useGameStore.getState().loadGame()).toBe(true);
+  const employee = useGameStore.getState().employees[0];
+  expect(employee.portraitId).toBe('staff-100');
+  act(() => root.render(<EmployeePortrait employee={employee} />));
+  expect(host.querySelector('img')?.getAttribute('src')).toContain('/staff/staff-100.jpg');
 });
 it('uses a stable face for legacy employees regardless of names or array order', () => {
   const employee={id:'legacy-employee-182',name:'Alex Chen'};

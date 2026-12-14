@@ -13,6 +13,8 @@ export default function AchievementTracker() {
   const totalProjectsCompleted = useGameStore((state) => state.totalProjectsCompleted);
   const researchNodes = useGameStore((state) => state.researchNodes);
   const office = useGameStore((state) => state.office);
+  const competitors = useGameStore((state) => state.competitors);
+  const deals = useGameStore((state) => state.funding.deals);
   const shippedProducts = useGameStore((state) => state.shippedProducts);
   const totalContractsCompleted = useGameStore((state) => state.totalContractsCompleted);
   const totalTrainingsDone = useGameStore((state) => state.totalTrainingsDone);
@@ -32,7 +34,7 @@ export default function AchievementTracker() {
         isAchievementUnlocked(achievement.id, state) &&
         unlockAchievement(achievement.id)
       ) {
-        showNotification(`🏆 Achievement: ${achievement.title}!`, 'success', 4000);
+        showNotification(`🏆 Achievement: ${achievement.title}`, 'success', 4000);
       }
     }
   }, [
@@ -46,6 +48,8 @@ export default function AchievementTracker() {
     researchNodes,
     office,
     shippedProducts,
+    competitors,
+    deals,
     totalContractsCompleted,
     totalTrainingsDone,
     totalDailyChallengesCompleted,

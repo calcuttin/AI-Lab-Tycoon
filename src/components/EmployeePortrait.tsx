@@ -1,8 +1,17 @@
 import CharacterPortrait from "./CharacterPortrait";
 import type { Employee } from "../store/gameStore";
 
-export default function EmployeePortrait({ employee, className = "" }: {
-  employee: Pick<Employee, "id" | "name" | "portraitId">; className?: string;
+// Keep existing employees on their saved portraits and new hires on their 3D tile.
+export default function EmployeePortrait({ employee, className = "employee-avatar" }: {
+  employee: Pick<Employee, "id" | "portraitId" | "portrait"> & { name?: string }; className?: string;
 }) {
-  return <CharacterPortrait id={employee.id} name={employee.name} portraitId={employee.portraitId} staff className={className} />;
+  const tile = employee.portrait;
+  if (tile !== undefined && tile >= 0 && tile < 50) {
+    return <span className="employee-avatar staff-portrait" aria-hidden="true" style={{
+      backgroundImage: "url(/team/portraits-" + (tile < 25 ? "a" : "b") + ".jpg)",
+      backgroundSize: "500% 500%",
+      backgroundPosition: (tile % 5 * 25) + "% " + (Math.floor(tile / 5) % 5 * 25) + "%",
+    }} />;
+  }
+  return <CharacterPortrait id={employee.id} name={employee.name ?? employee.id} portraitId={employee.portraitId} staff className={className} />;
 }

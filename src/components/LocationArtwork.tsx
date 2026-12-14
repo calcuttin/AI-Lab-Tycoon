@@ -4,7 +4,7 @@ import type { OfficeSizeId } from "../data/officeLayouts";
 export default function LocationArtwork({
   size = "hacker_den", className = "", hero = false,
 }: { size?: OfficeSizeId; className?: string; hero?: boolean }) {
-  const image = { hacker_den: "garage", small: "house", medium: "office", large: "headquarters", campus: "campus" }[size];
+  const image = { hacker_den: "garage", house: "house", small: "office", half: "office", medium: "office", large: "headquarters", building: "headquarters", campus: "campus" }[size];
   return (
     <img
       className={`location-artwork ${className}`}

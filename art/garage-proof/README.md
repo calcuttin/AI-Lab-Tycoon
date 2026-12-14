@@ -33,4 +33,4 @@ Use `--still --draft` for a faster 720p lighting check. Source downloads, the ed
 - `art/garage-proof/garage-proof.blend`: local editable source scene
 - `art/garage-proof/render-manifest.json`: encoded duration and format
 
-The approved garage dolly is now chapter five of the full 36-second opening. The original proof movie remains available independently; see `../valley-film/README.md` for the full film pipeline.
+The garage dolly appears in chapter five of the [original 36-second film](../valley-film/README.md). The [current opening](../../docs/UI_SYSTEM.md#cinematic-valley-opening) ends with Garage 404 from **Found a startup**.

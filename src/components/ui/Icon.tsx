@@ -1,6 +1,8 @@
 import type { CSSProperties } from "react";
 
 const paths = {
+  valley: "M2 21h20M4 21V10h5v11m0-13V4l6-2v19m0-12h5v12M12 7v1m0 3v1m0 3v1",
+  star: "m12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z",
   office: "M3 21V5l9-3 9 3v16M8 21v-5h8v5M7 7h2m6 0h2M7 11h2m6 0h2M2 21h20",
   projects: "M3 7h7l2-3h9v16H3zM3 10h18",
   research: "M9 3h6m-5 0v6l-6 10a1 1 0 0 0 1 2h14a1 1 0 0 0 1-2L14 9V3M8 15h8",

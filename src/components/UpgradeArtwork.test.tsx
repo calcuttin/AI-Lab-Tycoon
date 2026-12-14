@@ -25,6 +25,7 @@ describe('upgrade photographs', () => {
   });
   it('updates the installed garage photo after purchase and shows live levels', async () => {
     await act(async () => root.render(<OfficeView />));
+    act(() => button('Garage view').click());
     act(() => button('Main Work Area:').click());
     act(() => button('Sell for').click());
     expect(host.querySelector('[aria-label="Preview Dev Workstations"]')).not.toBeNull();
@@ -45,7 +46,7 @@ describe('upgrade photographs', () => {
     expect(select.options.length).toBe(upgradeOptions.length);
     act(() => { select.value = 'lobby'; select.dispatchEvent(new Event('change', { bubbles: true })); });
     expect(host.querySelector('dialog img')?.getAttribute('src')).toContain('/lobby-1600.jpg');
-    expect(host.querySelector('dialog')?.textContent).toContain('From Company Headquarters');
+    expect(host.querySelector('dialog')?.textContent).toContain('From Skyline Floors');
     act(() => host.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true })));
     expect(host.querySelector('dialog')).toBeNull();
     expect(useGameStore.getState().money).toBe(money);

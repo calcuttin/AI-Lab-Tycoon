@@ -1,7 +1,10 @@
+import { siteSlots } from "./officeSites";
+
 // Office layouts with designated upgrade slots
 // Each office size has a static layout with specific spots for upgrades
 
-export type OfficeSizeId = 'hacker_den' | 'small' | 'medium' | 'large' | 'campus';
+export const officeOrder = ['hacker_den','house','small','half','medium','large','building','campus'] as const;
+export type OfficeSizeId = typeof officeOrder[number];
 
 export type UpgradeSlotType = 
   | 'workstation'    // Desks, computers
@@ -32,6 +35,7 @@ export interface UpgradeOption {
 }
 
 export interface UpgradeSlot {
+  site?: number;
   id: string;
   type: UpgradeSlotType;
   name: string;
@@ -298,22 +302,36 @@ export const upgradeOptions: UpgradeOption[] = [
 export const officeLayouts: OfficeLayout[] = [
   {
     id: 'hacker_den',
-    name: 'Founder Garage',
-    description: 'A detached Bay Area garage: concrete floor, borrowed desks, and a very optimistic burn rate.',
+    name: 'Startup Garage',
+    description: 'Two borrowed desks and a workbench in a rented garage.',
     backgroundStyle: 'hacker',
     baseCapacity: 4,
     baseRent: 500,
     upgradeCost: 0,
     slots: [
-      { id: 'main_work', type: 'workstation', name: 'Main Work Area', x: 10, y: 25, width: 40, height: 45 },
-      { id: 'corner_1', type: 'amenity', name: 'Corner Space', x: 55, y: 20, width: 30, height: 30 },
-      { id: 'closet', type: 'utility', name: 'Closet', x: 55, y: 55, width: 30, height: 30 },
+      { id: 'main_work', type: 'workstation', name: 'Work tables', x: 15, y: 12, width: 54, height: 80 },
+      { id: 'corner_1', type: 'amenity', name: 'Break corner', x: 71, y: 13, width: 29, height: 35 },
+      { id: 'closet', type: 'utility', name: 'Storage bay', x: 71, y: 52, width: 29, height: 30 },
+    ],
+  },
+  {
+    id: 'house',
+    name: 'House 404',
+    description: 'Work in the house. The garage stays open as your workshop and equipment annex.',
+    backgroundStyle: 'home',
+    baseCapacity: 6, baseRent: 950, upgradeCost: 4500,
+    slots: [
+      { id: 'main_work', type: 'workstation', name: 'Living room', x: 42, y: 26, width: 32, height: 58 },
+      { id: 'corner_1', type: 'amenity', name: 'Kitchen nook', x: 76, y: 17, width: 23, height: 42 },
+      { id: 'closet', type: 'utility', name: 'Garage storage', x: 5, y: 16, width: 27, height: 26 },
+      { id: 'workshop', type: 'infrastructure', name: 'Garage workshop', x: 5, y: 51, width: 27, height: 35 },
+      { id: 'den', type: 'wellness', name: 'Reading nook', x: 76, y: 63, width: 23, height: 26 },
     ],
   },
   {
     id: 'small',
-    name: 'Incubator House',
-    description: 'A converted Peninsula house. The living room is engineering; the kitchen is your employee benefit.',
+    name: 'Sunset Works',
+    description: 'A private suite in a shared coworking space.',
     backgroundStyle: 'office',
     baseCapacity: 8,
     baseRent: 1500,
@@ -323,18 +341,37 @@ export const officeLayouts: OfficeLayout[] = [
       { id: 'secondary_work', type: 'workstation', name: 'Secondary Desks', x: 10, y: 65, width: 30, height: 25 },
       { id: 'break_area', type: 'amenity', name: 'Break Area', x: 55, y: 20, width: 25, height: 25 },
       { id: 'meeting', type: 'infrastructure', name: 'Meeting Space', x: 55, y: 50, width: 25, height: 25 },
+      { id: 'closet', type: 'utility', name: 'Equipment lockers', x: 83, y: 23, width: 16, height: 23 },
+      { id: 'den', type: 'wellness', name: 'Quiet booth', x: 83, y: 49, width: 16, height: 25 },
       { id: 'entrance', type: 'executive', name: 'Entrance', x: 55, y: 80, width: 30, height: 15, unlockedAt: 'small' },
     ],
   },
   {
+    id: 'half',
+    name: 'West Wing',
+    description: 'The west half of floor five, with a shared lift lobby and your own meeting suite.',
+    backgroundStyle: 'modern',
+    baseCapacity: 11, baseRent: 2900, upgradeCost: 24000,
+    slots: [
+      { id: 'main_work', type: 'workstation', name: 'Window desks', x: 6, y: 17, width: 38, height: 34 },
+      { id: 'secondary_work', type: 'workstation', name: 'West desks', x: 6, y: 54, width: 38, height: 35 },
+      { id: 'break_area', type: 'amenity', name: 'Pantry', x: 48, y: 16, width: 23, height: 27 },
+      { id: 'meeting', type: 'infrastructure', name: 'Glass meeting suite', x: 47, y: 49, width: 24, height: 36 },
+      { id: 'entrance', type: 'executive', name: 'Lift lobby', x: 74, y: 66, width: 24, height: 23 },
+      { id: 'closet', type: 'utility', name: 'Equipment bay', x: 74, y: 15, width: 22, height: 20 },
+      { id: 'den', type: 'wellness', name: 'Quiet booth', x: 74, y: 38, width: 22, height: 24 },
+    ],
+  },
+  {
     id: 'medium',
-    name: 'Startup Office',
-    description: 'Your first commercial office floor, with meeting rooms and a server room that no longer shares the pantry.',
+    name: 'Garden Loft',
+    description: 'A full floor in a tech building. Starting to look legit.',
     backgroundStyle: 'modern',
     baseCapacity: 15,
     baseRent: 5000,
     upgradeCost: 50000,
     slots: [
+      { id: 'closet', type: 'utility', name: 'Maintenance bay', x: 36, y: 12, width: 19, height: 20 },
       { id: 'dev_area', type: 'workstation', name: 'Dev Team Area', x: 5, y: 20, width: 30, height: 35 },
       { id: 'research_area', type: 'workstation', name: 'Research Area', x: 5, y: 60, width: 25, height: 25 },
       { id: 'open_space', type: 'workstation', name: 'Open Workspace', x: 35, y: 35, width: 25, height: 30 },
@@ -343,54 +380,36 @@ export const officeLayouts: OfficeLayout[] = [
       { id: 'server', type: 'infrastructure', name: 'Server Room', x: 35, y: 70, width: 20, height: 20 },
       { id: 'conf_room', type: 'infrastructure', name: 'Conference Room', x: 60, y: 70, width: 25, height: 20 },
       { id: 'wellness', type: 'wellness', name: 'Wellness Area', x: 5, y: 88, width: 25, height: 10, unlockedAt: 'medium' },
-      { id: 'reception', type: 'executive', name: 'Reception', x: 85, y: 45, width: 12, height: 35, unlockedAt: 'medium' },
+      { id: 'reception', type: 'executive', name: 'Reception', x: 91, y: 45, width: 9, height: 35, unlockedAt: 'medium' },
     ],
   },
   {
     id: 'large',
-    name: 'Company Headquarters',
-    description: 'A dedicated headquarters with engineering wings, executive offices, and VC-approved glass.',
+    name: 'Skyline Floors',
+    description: 'Three connected floors, with an observation deck above the city.',
     backgroundStyle: 'premium',
     baseCapacity: 30,
     baseRent: 15000,
     upgradeCost: 200000,
-    slots: [
-      { id: 'eng_floor', type: 'workstation', name: 'Engineering Floor', x: 5, y: 15, width: 40, height: 25 },
-      { id: 'product_area', type: 'workstation', name: 'Product Area', x: 5, y: 45, width: 30, height: 20 },
-      { id: 'research_lab', type: 'workstation', name: 'Research Lab', x: 5, y: 70, width: 25, height: 20 },
-      { id: 'collab_space', type: 'workstation', name: 'Collaboration Space', x: 35, y: 45, width: 20, height: 25 },
-      { id: 'cafeteria', type: 'amenity', name: 'Cafeteria', x: 50, y: 10, width: 25, height: 25 },
-      { id: 'game_room', type: 'amenity', name: 'Game Room', x: 50, y: 40, width: 20, height: 20 },
-      { id: 'data_center', type: 'infrastructure', name: 'Data Center', x: 35, y: 75, width: 25, height: 18 },
-      { id: 'board_room', type: 'infrastructure', name: 'Board Room', x: 65, y: 65, width: 25, height: 20 },
-      { id: 'gym', type: 'wellness', name: 'Fitness Center', x: 75, y: 10, width: 20, height: 25 },
-      { id: 'quiet_room', type: 'wellness', name: 'Quiet Room', x: 75, y: 40, width: 15, height: 15 },
-      { id: 'exec_suite', type: 'executive', name: 'Executive Suite', x: 65, y: 88, width: 30, height: 10, unlockedAt: 'large' },
-      { id: 'lobby', type: 'executive', name: 'Main Lobby', x: 85, y: 55, width: 12, height: 30, unlockedAt: 'large' },
-    ],
+    slots: siteSlots('large'),
+  },
+  {
+    id: 'building',
+    name: 'AI Lab Tower',
+    description: 'All twelve floors, from the street lobby to the rooftop boardroom.',
+    backgroundStyle: 'tower',
+    baseCapacity: 40, baseRent: 28000, upgradeCost: 325000,
+    slots: siteSlots('building'),
   },
   {
     id: 'campus',
-    name: 'Tech Campus',
-    description: 'A landscaped technology campus. Every building has a mission statement; some even have customers.',
+    name: 'Innovation Campus',
+    description: 'Your own campus with multiple buildings. You made it.',
     backgroundStyle: 'campus',
     baseCapacity: 50,
     baseRent: 50000,
     upgradeCost: 500000,
-    slots: [
-      { id: 'building_a', type: 'workstation', name: 'Building A - Engineering', x: 5, y: 10, width: 28, height: 25 },
-      { id: 'building_b', type: 'workstation', name: 'Building B - Research', x: 5, y: 40, width: 28, height: 25 },
-      { id: 'building_c', type: 'workstation', name: 'Building C - Product', x: 5, y: 70, width: 28, height: 20 },
-      { id: 'innovation_lab', type: 'workstation', name: 'Innovation Lab', x: 38, y: 25, width: 22, height: 25 },
-      { id: 'food_hall', type: 'amenity', name: 'Food Hall', x: 38, y: 55, width: 25, height: 20 },
-      { id: 'recreation', type: 'amenity', name: 'Recreation Center', x: 38, y: 80, width: 25, height: 15 },
-      { id: 'main_data', type: 'infrastructure', name: 'Main Data Center', x: 65, y: 10, width: 30, height: 20 },
-      { id: 'auditorium', type: 'infrastructure', name: 'Auditorium', x: 65, y: 35, width: 25, height: 20 },
-      { id: 'training', type: 'infrastructure', name: 'Training Center', x: 65, y: 60, width: 20, height: 15 },
-      { id: 'wellness_center', type: 'wellness', name: 'Wellness Center', x: 65, y: 80, width: 30, height: 15 },
-      { id: 'meditation', type: 'wellness', name: 'Zen Garden', x: 88, y: 35, width: 10, height: 20, unlockedAt: 'campus' },
-      { id: 'hq', type: 'executive', name: 'HQ Building', x: 88, y: 60, width: 10, height: 30, unlockedAt: 'campus' },
-    ],
+    slots: siteSlots('campus'),
   },
 ];
 
@@ -404,7 +423,7 @@ export function getUpgradeById(id: string): UpgradeOption | undefined {
 }
 
 export function getUpgradesForSlot(slotType: UpgradeSlotType, officeSize: OfficeSizeId): UpgradeOption[] {
-  const sizeOrder: OfficeSizeId[] = ['hacker_den', 'small', 'medium', 'large', 'campus'];
+  const sizeOrder = officeOrder;
   const currentIndex = sizeOrder.indexOf(officeSize);
   
   return upgradeOptions.filter(upgrade => {

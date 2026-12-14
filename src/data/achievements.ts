@@ -9,6 +9,38 @@ export interface Achievement {
 
 export const achievements: Achievement[] = [
   {
+    id: 'valley-champion',
+    title: 'Valley Champion',
+    description: 'Beat all five rival founders in a single run',
+    icon: '🏆',
+    unlocked: false,
+    condition: () => false,
+  },
+  {
+    id: 'five-stars',
+    title: 'Standing Ovation',
+    description: 'Earn a five-star launch rating',
+    icon: '⭐',
+    unlocked: false,
+    condition: () => false,
+  },
+  {
+    id: 'counter-signed',
+    title: 'Fine Print',
+    description: 'Sign a deal on negotiated terms',
+    icon: '🤝',
+    unlocked: false,
+    condition: () => false,
+  },
+  {
+    id: 'market-leader',
+    title: 'Top of the Valley',
+    description: 'Lead all five rivals in market share',
+    icon: '📈',
+    unlocked: false,
+    condition: () => false,
+  },
+  {
     id: 'first-hire',
     title: 'First Steps',
     description: 'Hire your first employee',
@@ -35,7 +67,7 @@ export const achievements: Achievement[] = [
   {
     id: '100k',
     title: 'Hundred Grand',
-    description: 'Reach $100,000',
+    description: 'Earn $100,000 in revenue',
     icon: '💰',
     unlocked: false,
     condition: () => false, // evaluated via isAchievementUnlocked in gameStore
@@ -244,7 +276,7 @@ export const achievements: Achievement[] = [
   {
     id: 'first-room',
     title: 'Interior Designer',
-    description: 'Place your first room',
+    description: 'Furnish your office beyond the starter desks',
     icon: '🏗️',
     unlocked: false,
     condition: () => false, // evaluated via isAchievementUnlocked in gameStore

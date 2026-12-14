@@ -1,16 +1,18 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useGameStore } from "../store/gameStore";
 import { getTimeSystem } from "../systems/time";
+import MoveFilm, { type Screening } from "./MoveFilm";
+import { TeamInbox } from "./TeamInbox";
+import OneOnOne from "./OneOnOne";
+import InvestorMeeting from "./InvestorMeeting";
 import TopBar from "./TopBar";
 import Sidebar from "./Sidebar";
 import EventModal from "./EventModal";
 import StoryNotification from "./StoryNotification";
-import WelcomePanel from "./WelcomePanel";
 import NotificationToast from "./NotificationToast";
 import ParticleEffects from "./ParticleEffects";
 import DailyReport from "./DailyReport";
 import KeyboardShortcuts from "./KeyboardShortcuts";
-import TutorialOverlay from "./TutorialOverlay";
 import AchievementTracker from "./AchievementTracker";
 
 const ProjectsPanel = lazy(() => import("./ProjectsPanel"));
@@ -55,45 +57,44 @@ function PanelFallback() {
 }
 
 export default function GameScreen({
-  isNewGame = true,
   onReplayIntro,
 }: GameScreenProps) {
   const [currentView, setCurrentView] = useState<View>("office");
-  const [showWelcome, setShowWelcome] = useState(isNewGame);
+  const [screening, setScreening] = useState<Screening | null>(null);
+  const finishMove = useCallback(() => setScreening(null), []);
+  const hasEvent = useGameStore((s) => !!s.activeEvent);
+  const hasStory = useGameStore((s) => !!s.activeStoryMilestone);
+  const hasReport = useGameStore((s) => !!s.monthlyReport);
+  const meetingOpen = useGameStore((s) => s.meetingOpen);
+  const talking = useGameStore(s => !!s.conversationId);
+  const reading = !!screening || talking || hasEvent || hasStory || hasReport || meetingOpen;
   const gameSpeed = useGameStore((state) => state.gameSpeed);
   const isPaused = useGameStore((state) => state.isPaused);
 
   const handleViewChange = useCallback((view: View) => {
     setCurrentView(view);
+    window.scrollTo(0, 0);
   }, []);
 
   useEffect(() => {
     const timeSystem = getTimeSystem();
-    timeSystem.start();
-
-    return () => {
-      timeSystem.stop();
-    };
-  }, []);
-
-  useEffect(() => {
-    const timeSystem = getTimeSystem();
-    timeSystem.update();
-  }, [gameSpeed, isPaused]);
+    if (!reading) timeSystem.start();
+    return () => timeSystem.stop();
+  }, [gameSpeed, isPaused, reading]);
 
   const renderView = () => {
     const panel = (() => {
       switch (currentView) {
         case "projects":
-          return <ProjectsPanel />;
+          return <ProjectsPanel navigate={handleViewChange} />;
         case "research":
           return <ResearchTree />;
         case "employees":
-          return <EmployeesPanel />;
+          return <EmployeesPanel navigate={handleViewChange} />;
         case "office":
-          return <OfficeView navigate={handleViewChange} />;
+          return <OfficeView navigate={handleViewChange} onScreen={setScreening} screening={!!screening} />;
         case "market":
-          return <MarketView />;
+          return <MarketView navigate={handleViewChange} />;
         case "milestones":
           return <MilestonesPanel />;
         case "statistics":
@@ -107,7 +108,7 @@ export default function GameScreen({
         case "achievements":
           return <AchievementsPanel />;
         default:
-          return <ProjectsPanel />;
+          return <ProjectsPanel navigate={handleViewChange} />;
       }
     })();
 
@@ -128,19 +129,21 @@ export default function GameScreen({
                 : "view-content management-panel"
             }
           >
+            {currentView !== "employees" && <TeamInbox compact />}
             {renderView()}
           </div>
         </main>
       </div>
+      {screening && <MoveFilm {...screening} onFinish={finishMove} />}
       <EventModal />
-      {!showWelcome && <StoryNotification />}
+      {talking && <OneOnOne />}
+      {!hasEvent && <StoryNotification />}
+      {!hasEvent && !hasStory && !hasReport && meetingOpen && <InvestorMeeting />}
       <AchievementTracker />
       <NotificationToast />
       <ParticleEffects />
-      <DailyReport />
+      {!hasEvent && !hasStory && <DailyReport />}
       <KeyboardShortcuts setCurrentView={handleViewChange} />
-      {!showWelcome && <TutorialOverlay />}
-      {showWelcome && <WelcomePanel onClose={() => setShowWelcome(false)} />}
     </div>
   );
 }

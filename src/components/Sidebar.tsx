@@ -1,3 +1,4 @@
+import { roundNames } from "../store/investors";
 import type { View } from "./GameScreen";
 import Icon, { type IconName } from "./ui/Icon";
 import { useGameStore } from "../store/gameStore";
@@ -19,7 +20,7 @@ const groups: {
   {
     label: "THE BIG PICTURE",
     items: [
-      { id: "market", label: "The Valley", icon: "chart", key: "M" },
+      { id: "market", label: "The Valley", icon: "valley", key: "M" },
       { id: "statistics", label: "Company metrics", icon: "chart", key: "I" },
       { id: "milestones", label: "Milestones", icon: "flag" },
       { id: "achievements", label: "Achievements", icon: "trophy" },
@@ -40,6 +41,8 @@ export default function Sidebar({
   currentView: View;
   setCurrentView: (view: View) => void;
 }) {
+  const hasRequests = useGameStore(s => s.employees.some(e => !!e.career?.request));
+  const hasOffer = useGameStore((s) => !!s.funding.offer);
   const funding = useGameStore((s) => s.fundingRound);
   return (
     <aside className="app-sidebar">
@@ -56,7 +59,7 @@ export default function Sidebar({
         <div>
           Your very real company
           <small>
-            {funding === "none" ? "Bootstrapped" : funding} stage · Private
+            {roundNames[funding]} · Private
             workspace
           </small>
         </div>
@@ -72,6 +75,8 @@ export default function Sidebar({
                 aria-current={currentView === item.id ? "page" : undefined}
                 onClick={() => setCurrentView(item.id)}
                 title={item.label}
+                aria-label={item.label}
+                data-offer={item.id === "market" && hasOffer || item.id === "employees" && hasRequests || undefined}
               >
                 <Icon name={item.icon} />
                 <span>{item.label}</span>

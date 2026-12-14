@@ -77,3 +77,6 @@ art/isometric-intro/preview.png
 .env
 .env.*
 !.env.example
+
+# Local opening render cache and masters
+art/opening/

@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './valley.css'
 
 async function mount() {
   // Keep the isolated scene study and its fixture data out of production builds.

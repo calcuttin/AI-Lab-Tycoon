@@ -1,0 +1,57 @@
+import { useGameStore } from "../store/gameStore";
+import { leverage, ownership, partners, roundNames } from "../store/investors";
+import EmployeePortrait from "./EmployeePortrait";
+import { Button, Modal } from "./ui/Primitives";
+
+export default function InvestorMeeting() {
+  const { offer, deals } = useGameStore(s => s.funding);
+  const rep = useGameStore(s => s.reputation);
+  const products = useGameStore(s => s.shippedProducts);
+  const counter = useGameStore(s => s.counterOffer);
+  const resolve = useGameStore(s => s.resolveOffer);
+  const setMeeting = useGameStore(s => s.setMeetingOpen);
+  if (!offer) return null;
+  const partner = partners[offer.investor];
+  const { strong, target } = leverage(offer, rep, products);
+  const later = () => setMeeting(false);
+  return (
+    <Modal title={roundNames[offer.round] + " investment"} onClose={later}>
+      <div className="modal-body term-sheet">
+        <div className="speaker">
+          <EmployeePortrait employee={{id: partner.name}} />
+          <div><strong>{partner.name}</strong><small>{partner.firm}</small></div>
+          <span className="eyebrow">{offer.counter ? "FINAL TERMS" : "OPENING OFFER"}</span>
+        </div>
+        <blockquote>“{offer.reply ?? partner.pitch}”</blockquote>
+        <div className="terms" aria-live="polite">
+          <div><small>New capital</small><strong>${offer.cash.toLocaleString()}</strong></div>
+          <div><small>Investor stake</small><strong>{offer.equity}%</strong></div>
+          <div><small>Your ownership</small><strong>{ownership([...deals, offer]).toFixed(1)}%</strong></div>
+        </div>
+        <p>You hold {ownership(deals).toFixed(1)}% today. New shares dilute all existing owners. Your stake determines your founder bonus at prestige.</p>
+        {!offer.counter && (
+          <>
+            <span className="eyebrow">ONE COUNTEROFFER</span>
+            <p>{strong ? "Your traction gives you leverage. Pick one improvement." :
+              `Reach ${target} reputation or earn 4 stars on one of your last three launches for better terms. You can come back later.`}</p>
+            <div className="deal-counters">
+              <button onClick={() => counter("equity")}>
+                Keep 3 more points
+                <small>{strong ? "Same investment" : "20% less cash"}</small>
+              </button>
+              <button onClick={() => counter("cash")}>
+                Ask for 25% more cash
+                <small>{strong ? "Same equity" : "Give up 4 more points"}</small>
+              </button>
+            </div>
+          </>
+        )}
+        <div className="modal-actions">
+          <Button variant="ghost" onClick={() => resolve(false)}>Pass for 14 days</Button>
+          <Button onClick={later}>Decide later</Button>
+          <Button variant="primary" icon="check" onClick={() => resolve(true)}>Sign deal</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

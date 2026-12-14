@@ -1,3 +1,5 @@
+import { founderLegacy } from '../store/investors';
+import { launchIncome } from '../store/valley';
 import { useGameStore } from '../store/gameStore';
 import { companyPhases } from '../data/milestones';
 import type { ChallengeGoalType } from '../data/challenges';
@@ -22,6 +24,7 @@ export default function MilestonesPanel() {
   const shippedProducts = useGameStore((state) => state.shippedProducts ?? []);
   const prestigeLevel = useGameStore((state) => state.prestigeLevel);
   const legacyPoints = useGameStore((state) => state.legacyPoints);
+  const founderBonus = useGameStore(s => founderLegacy(s.totalRevenueEver, s.funding.deals));
   const prestigeReset = useGameStore((state) => state.prestigeReset);
 
   const safePhaseId = companyPhase && companyPhases.some((p) => p.id === companyPhase) ? companyPhase : 'startup';
@@ -185,10 +188,10 @@ export default function MilestonesPanel() {
         </div>
         {Array.isArray(shippedProducts) && shippedProducts.length > 0 && (
           <ul className="space-y-2 mb-4" style={{ fontSize: 12 }}>
-            {shippedProducts.map((p: { id: string; name: string; dailyRevenue: number }) => (
+            {shippedProducts.map((p) => (
               <li key={p.id} className="flex justify-between items-center">
                 <span style={{ color: '#fff' }}>{p.name}</span>
-                <span style={{ color: '#a5c992' }}>+${p.dailyRevenue.toLocaleString()}/day</span>
+                <span style={{ color: '#a5c992' }}>+${launchIncome(p).toLocaleString()}/day</span>
               </li>
             ))}
           </ul>
@@ -219,7 +222,7 @@ export default function MilestonesPanel() {
               Legacy Points: <span style={{ color: '#d9b778' }}>{legacyPoints ?? 0}</span>
             </div>
             <div style={{ fontSize: 11, color: '#a7b39d', marginTop: 4 }}>
-              Prestige resets your run but gives a permanent cash bonus on new games. Legacy is earned from challenges and progress.
+              Prestige resets your run but gives a permanent cash bonus on new games. Your stake adds {founderBonus} Legacy to this run’s reward.
             </div>
           </div>
           <button

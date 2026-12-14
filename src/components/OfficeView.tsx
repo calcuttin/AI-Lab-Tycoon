@@ -1,7 +1,21 @@
 import UpgradeArtwork from "./UpgradeArtwork";
 import UpgradePreview from "./UpgradePreview";
 import UpgradeInspection from "./UpgradeInspection";
-import { lazy, Suspense, useState } from "react";
+import IllustratedGarage from "./IllustratedGarage";
+import { officeMoments } from "../store/teamStories";
+import EmployeePortrait from "./EmployeePortrait";
+import type { Screening } from "./MoveFilm";
+import { loadIntroSettings } from "../intro/settings";
+import { officeSites, seatPlan } from "../data/officeSites";
+import { FloorDirectory } from "./FloorDirectory";
+import FloorEditor from "./FloorEditor";
+import { activePlans } from "../data/walkGrid";
+import OfficeDesigner from "./OfficeDesigner";
+import OfficeJourney from "./OfficeJourney";
+import { officeStyles } from "../data/officeStyles";
+import { OfferNotice, RivalChallenge, Stars } from "./ValleyNews";
+import { ownership } from "../store/investors";
+import { lazy, Suspense, useRef, useState } from "react";
 import { useGameStore, calculateUpgradeBonuses } from "../store/gameStore";
 import {
   getLayoutById,
@@ -10,13 +24,12 @@ import {
   officeLayouts,
   type UpgradeSlotType,
 } from "../data/officeLayouts";
-import IllustratedGarage from "./IllustratedGarage";
-import CharacterPortrait from "./CharacterPortrait";
-import LocationArtwork from "./LocationArtwork";
 import { getFurnishingAreas } from "../data/officeRelocation";
 import { Button, Badge, Modal, PageHeader } from "./ui/Primitives";
 import Icon, { type IconName } from "./ui/Icon";
+import LaunchChecklist from "./TutorialOverlay";
 import type { View } from "./GameScreen";
+const OfficeStudio = lazy(()=>import("./OfficeStudio"));
 const OfficeScene = lazy(() => import("./OfficeScene"));
 const icons: Record<UpgradeSlotType, IconName> = {
   workstation: "chip",
@@ -30,13 +43,12 @@ const dollars = (value: number) =>
   `$${Math.round(value).toLocaleString("en-US")}`;
 
 export default function OfficeView({
-  navigate,
+  navigate, onScreen, screening,
 }: {
+  onScreen?: (screening: Screening) => void;
+  screening?: boolean;
   navigate?: (view: View) => void;
 }) {
-  const [illustrated, setIllustrated] = useState(true);
-  const paused = useGameStore((s) => s.isPaused);
-  const speed = useGameStore((s) => s.gameSpeed);
   const office = useGameStore((s) => s.office);
   const employees = useGameStore((s) => s.employees);
   const money = useGameStore((s) => s.money);
@@ -44,9 +56,31 @@ export default function OfficeView({
   const reputation = useGameStore((s) => s.reputation);
   const research = useGameStore((s) => s.researchPoints);
   const days = useGameStore((s) => s.daysPlayed);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [expand, setExpand] = useState(false);
+  const [illustrated, setIllustrated] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const speed = useGameStore(s => s.gameSpeed);
+  const [editing,setEditing]=useState<"plan"|"studio">();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const sites = officeSites(office.size);
+  const [siteId, setSiteId] = useState<number>();
+  const site = sites.find(s=>s.id===(siteId ?? sites[0]?.id));
+  const inspector = useRef<HTMLElement>(null);
+  const [inspectPhoto, setInspectPhoto] = useState(false);
+  function selectArea(id: string | null, preview = false) {
+    setInspectPhoto(preview);
+    const area = areas.find(a=>a.id===id);
+    if (area?.site) setSiteId(area.site);
+    setSelectedId(id);
+    if (id) requestAnimationFrame(() => inspector.current?.scrollIntoView({ block: "nearest" }));
+  }
+  const [arrival, setArrival] = useState(0);
+  const panel = useRef<HTMLElement>(null);
+  function showInstallation(success: boolean) {
+    if (success) requestAnimationFrame(() => panel.current?.scrollIntoView({block: "start"}));
+  }
+  const wins = useGameStore(s => s.shippedProducts.filter(p => p.reception?.won).length);
+  const launches = useGameStore(s => s.totalProjectsCompleted);
+  const [expand, setExpand] = useState(false);
   const layout = getLayoutById(office.size)!;
   const bonuses = calculateUpgradeBonuses(office.installedUpgrades || []);
   const areas = getFurnishingAreas(office.size, office.installedUpgrades);
@@ -55,6 +89,12 @@ export default function OfficeView({
     (u) => u.slotId === selectedId,
   );
   const upgrade = installed && getUpgradeById(installed.upgradeId);
+  const visit = installed && officeMoments({ employees, office, projects, daysPlayed: days })
+    .find(m => m.slotId === installed.slotId);
+  const desks = areas.filter(a => a.type === "workstation");
+  const seats = seatPlan(employees,desks,office.assignments);
+  const occupants = visit ? employees.filter(person => visit.ids.includes(person.id))
+    : selected?.type === "workstation" ? seats[desks.indexOf(selected)].filter(e=>!e.career?.leaveUntil) : [];
   const next =
     officeLayouts[officeLayouts.findIndex((l) => l.id === office.size) + 1];
   const salaries = employees.reduce((sum, e) => sum + e.salary, 0);
@@ -64,7 +104,8 @@ export default function OfficeView({
         employees.reduce((sum, e) => sum + e.morale, 0) / employees.length,
       )
     : 0;
-  const working = employees.filter((e) =>
+  const present = employees.filter(e => !e.career?.leaveUntil);
+  const working = present.filter((e) =>
     projects.some((p) => p.team.includes(e.id)),
   ).length;
   const upgrades = selected
@@ -72,21 +113,40 @@ export default function OfficeView({
     : [];
   const levelCost =
     installed && upgrade ? Math.floor(upgrade.cost * installed.level * 0.6) : 0;
+  const latest = useGameStore((s) => s.shippedProducts.at(-1));
+  const news = useGameStore((s) => s.competitorNews[0]);
+  const deals = useGameStore((s) => s.funding.deals);
+  const firstLaunch = launches === 0;
+  const paused = useGameStore((s) => s.isPaused);
+  const needsTeam = employees.length === 0;
+  const ready = working > 0 && paused;
+  const welcome = firstLaunch && needsTeam && !projects.length && days === 0;
+  const guide = firstLaunch && !needsTeam && !projects.length;
+  const title = welcome && office.size === "hacker_den" ? "Welcome to the garage."
+    : guide ? "Your team is ready."
+    : firstLaunch ? "Your first launch."
+    : office.size === "hacker_den" ? "Your little corner of the Valley."
+    : officeStyles[office.size].era + ".";
   return (
-    <div className="headquarters">
+    <div className="headquarters" data-office={office.size}>
+      {previewId && <UpgradePreview initialId={previewId} onClose={() => setPreviewId(null)} />}
       <PageHeader
-        eyebrow="BUILD SOMETHING. PREFERABLY A BUSINESS."
-        title="Your little corner of the Valley."
-        description="Big ideas. Borrowed furniture. A completely reasonable burn rate."
+        eyebrow={`HEADQUARTERS  /  DAY ${days + 1}`}
+        title={title}
+        description={welcome && office.size === "hacker_den"
+          ? `Two borrowed desks, ${dollars(money)} in the bank and absolutely no business model.`
+          : ready ? "The clock is paused. Press Play to get your team building."
+          : guide ? "Pick a product and give your team their first assignment."
+          : office.size === "hacker_den" ? "Big ideas. Borrowed furniture. A completely reasonable burn rate."
+          : `${layout.name} · ${working} building, ${present.length - working} available. ${layout.baseCapacity + bonuses.capacity - employees.length} open seats.`}
         action={
           <Button
-            icon="plus"
+            icon={ready ? "play" : needsTeam ? "team" : "projects"}
             variant="primary"
-            onClick={() =>
-              navigate?.(employees.length ? "projects" : "employees")
-            }
+            onClick={() => ready ? useGameStore.getState().togglePause()
+              : navigate?.(needsTeam ? "employees" : "projects")}
           >
-            {employees.length ? "Start a project" : "Hire your first teammate"}
+            {ready ? "Play simulation" : needsTeam ? "Hire a teammate" : projects.length ? "Manage projects" : "Plan a project"}
           </Button>
         }
       />
@@ -119,8 +179,8 @@ export default function OfficeView({
             Team morale <Icon name="team" size={15} />
           </span>
           <strong>
-            {morale}
-            <em>/ 100</em>
+            {needsTeam ? "—" : morale}
+            {!needsTeam && <em>/ 100</em>}
           </strong>
           <small>
             {employees.length
@@ -147,18 +207,36 @@ export default function OfficeView({
         </div>
       </div>
       <div className="hq-grid">
-        <section className="office-panel">
+        <section className="office-panel" ref={panel}>
+          {arrival > 0 && <div className="arrival" key={arrival} role="status">
+            <div><strong>Welcome to {layout.name} · +{arrival} seats</strong>
+              <p>{officeStyles[office.size].detail}</p>
+            </div>
+            <button aria-label="Dismiss office celebration" onClick={() => setArrival(0)}>×</button>
+          </div>}
+          {editing==="studio" && <Suspense fallback={<span>Opening design studio…</span>}>
+            <OfficeStudio site={site?.id??0} title={site?.label??layout.name} wins={wins}
+              close={()=>{setEditing(undefined);setSelectedId(null);}} />
+          </Suspense>}
+          {editing==="plan" && <FloorEditor site={site?.id??0} title={site?.label??layout.name}
+            close={()=>{setEditing(undefined);setSelectedId(null);}} />}
           <div className="section-heading">
             <div className="section-title">
               <Icon name="office" />
               <h2>{layout.name}</h2>
               <Badge>LEVEL {office.level}</Badge>
             </div>
-            <span className="muted">
+            {(!sites.length||site) && <div className="design-actions"><Button icon="box" variant="primary" onClick={()=>setEditing("studio")}>Design in 3D</Button>
+              <Button icon="projects" className="edit-floor" onClick={()=>setEditing("plan")}>Edit floor</Button></div>}
+            <span className="muted" title={office.size === "hacker_den" ? "New tables appear as the team grows." : undefined}>
               {employees.length} / {layout.baseCapacity + bonuses.capacity}{" "}
-              seats
+              {office.size === "hacker_den" ? "team spots" : "seats"}
             </span>
           </div>
+          {(!sites.length || site) && office.floorPlans?.[site?.id??0] && !activePlans(office,employees)?.[site?.id??0] &&
+            <div className="arrival">Using the original layout. Edit this floor to make space for the new desks or equipment.</div>}
+          {sites.length > 0 && <FloorDirectory sites={sites} current={site} desks={desks} seats={seats}
+            choose={id=>{setSiteId(id); setSelectedId(null);}} />}
           {office.size === "hacker_den" && (
             <div className="garage-view-switch" role="group" aria-label="Office presentation">
               <button type="button" aria-pressed={illustrated} onClick={() => setIllustrated(true)}>Garage view</button>
@@ -169,34 +247,43 @@ export default function OfficeView({
           {office.size === "hacker_den" && illustrated ? (
             <IllustratedGarage selectedSlot={selected?.id ?? null} onSelect={setSelectedId}
               upgrades={office.installedUpgrades} paused={paused} speed={speed} working={working} staff={employees.length} />
-          ) : office.size !== "hacker_den" && selected && installed ? (
+          ) : office.size !== "hacker_den" && inspectPhoto && selected && installed ? (
             <UpgradeInspection key={selected.id} installed={installed} areaName={selected.name} onClose={() => setSelectedId(null)} />
           ) : <Suspense
             fallback={
               <div className="office-scene scene-loading">
-                Opening the garage doors…
+                Opening {layout.name}…
               </div>
             }
           >
             <OfficeScene
+              siteId={site?.id ?? 0}
+              initiallyOpen={welcome && office.size === "hacker_den"}
+              covered={!!editing || !!previewId || expand || screening}
+              wins={wins}
               selectedSlot={selected?.id ?? null}
-              onSelect={setSelectedId}
+              onSelect={selectArea}
             />
           </Suspense>}
           <div className="office-footnote">
             <span>
               <span className="status-dot" />
-              {working} building · {employees.length - working} available
+              {working} building · {present.length - working} available
             </span>
             <span>{dollars(office.rent)} monthly rent</span>
           </div>
+          {(!sites.length || site) && <OfficeDesigner site={site} />}
+          <OfficeJourney onReplay={layout => onScreen?.({ layout, replay: true })} size={office.size} launches={launches} wins={wins} deals={deals.length} onExplore={() => setExpand(true)} />
           <div className="area-picker">
             <div className="area-picker-heading">
-              <span className="eyebrow">OFFICE AREAS</span>
+              <span className="eyebrow">{site?.label ?? "OFFICE AREAS"}</span>
               <button type="button" className="ui-button" onClick={() => setPreviewId("basic_desks")}>Browse all upgrades</button>
             </div>
             <div className="area-buttons">
-              {areas.map((slot) => {
+              {sites.length>0 && !site && sites.map(s=><button key={s.id} className="area-button" onClick={()=>setSiteId(s.id)}>
+                <Icon name="office" size={17} /><span>{s.label}<small>{areas.filter(a=>a.site===s.id && office.installedUpgrades.some(item=>item.slotId===a.id)).length} installed</small></span>
+              </button>)}
+              {areas.filter(slot=>!sites.length || (slot.site ?? sites[0].id)===site?.id).map((slot) => {
                 const item = office.installedUpgrades.find(
                   (u) => u.slotId === slot.id,
                 );
@@ -205,7 +292,7 @@ export default function OfficeView({
                     key={slot.id}
                     className={`area-button ${selectedId === slot.id ? "selected" : ""}`}
                     onClick={() =>
-                      setSelectedId(selectedId === slot.id ? null : slot.id)
+                      selectArea(selectedId === slot.id ? null : slot.id, true)
                     }
                     aria-pressed={selectedId === slot.id}
                   >
@@ -215,7 +302,7 @@ export default function OfficeView({
                       <small>
                         {item
                           ? `${getUpgradeById(item.upgradeId)?.name} · Lv ${item.level}`
-                          : "Space for your next bad investment"}
+                          : "Choose equipment"}
                       </small>
                     </span>
                     <Icon name={item ? "check" : "plus"} size={14} />
@@ -226,8 +313,9 @@ export default function OfficeView({
           </div>
         </section>
         <aside className="hq-inspector">
+          <OfferNotice />
           {selected ? (
-            <section className="inspector-card">
+            <section ref={inspector} className="inspector-card">
               <div className="section-heading">
                 <h2>{selected.name}</h2>
                 <Button
@@ -245,8 +333,18 @@ export default function OfficeView({
                 <p>
                   {upgrade
                     ? upgrade.description
-                    : "Every great company starts with a garage. And an expense account."}
+                    : "Choose equipment for this area. It moves with you when you expand."}
                 </p>
+                {occupants.length > 0 && <div className="area-crew">
+                  <span>{visit?.title ?? "Assigned desks"}</span>
+                  <div>{occupants.map(person => (
+                    <button key={person.id} aria-label={`Check in with ${person.name} from ${selected.name}`}
+                      title={person.name} onClick={() => useGameStore.getState().talkTo(person.id)}>
+                      <EmployeePortrait employee={person} />
+                      {person.name.split(" ")[0]}
+                    </button>
+                  ))}</div>
+                </div>}
                 {upgrade && installed ? (
                   <>
                     <button type="button" className="upgrade-photo-button" aria-label={`Inspect ${upgrade.name}`} onClick={() => setPreviewId(upgrade.id)}>
@@ -276,12 +374,33 @@ export default function OfficeView({
                         </div>
                       ))}
                     </div>
+                    {sites.length ? <select className="transfer-item" value="" aria-label="Relocate equipment" onChange={e=>{
+                      const dest = layout.slots.find(s=>s.id===e.target.value);
+                      if (dest && useGameStore.getState().moveEquipment(selected.id,dest.id)) {
+                        setSiteId(dest.site);
+                        setSelectedId(dest.id);
+                        showInstallation(true);
+                      }
+                    }}>
+                      <option value="">Move or swap equipment…</option>
+                      {layout.slots.filter(s=>s.type===selected.type && s.id!==selected.id).map(slot=>
+                        <option value={slot.id} key={slot.id}>{office.installedUpgrades.some(item=>item.slotId===slot.id) ? "Swap" : "Move"} · {sites.find(s=>s.id===slot.site)?.code} · {slot.name}</option>)}
+                    </select> : layout.slots.filter(s => s.type === selected.type && s.id !== selected.id).map(slot => (
+                      <Button key={slot.id} onClick={() => {
+                        if (useGameStore.getState().moveEquipment(selected.id, slot.id)) {
+                          setSelectedId(slot.id);
+                          showInstallation(true);
+                        }
+                      }}>
+                        {office.installedUpgrades.some(item => item.slotId === slot.id) ? "Swap with" : "Move to"} {slot.name}
+                      </Button>
+                    ))}
                     {installed.level < upgrade.maxLevel && (
                       <Button
                         variant="primary"
                         disabled={money < levelCost}
                         onClick={() =>
-                          useGameStore.getState().upgradeSlot(selected.id)
+                          showInstallation(useGameStore.getState().upgradeSlot(selected.id))
                         }
                       >
                         Upgrade · {dollars(levelCost)}
@@ -316,9 +435,7 @@ export default function OfficeView({
                               employees.length < option.requiresEmployees)
                           }
                           onClick={() =>
-                            useGameStore
-                              .getState()
-                              .installUpgrade(selected.id, option.id)
+                            showInstallation(useGameStore.getState().installUpgrade(selected.id, option.id))
                           }
                         >
                           {dollars(option.cost)} <Icon name="plus" size={13} />
@@ -331,13 +448,31 @@ export default function OfficeView({
             </section>
           ) : (
             <>
-              <section className="inspector-card">
+              {firstLaunch ? <LaunchChecklist /> : (
+                <>
+                  <section className="hq-wire">
+                    <RivalChallenge brief />
+                    {news && <span>Valley wire · {news.headline}</span>}
+                    <button onClick={() => navigate?.("market")}>Scout rivals →</button>
+                  </section>
+                  {latest?.reception && (
+                    <button className="recent-review" onClick={() => navigate?.("projects")}>
+                      <span className="eyebrow">LATEST RELEASE</span>
+                      <h3>{latest.name}</h3>
+                      <Stars score={latest.reception.stars} />
+                      <p>“{latest.reception.reviews[0].text}”</p>
+                      <strong>{latest.reception.response ? "View reviews" : "Respond to reviews"} →</strong>
+                    </button>
+                  )}
+                </>
+              )}
+              {!firstLaunch && projects.length > 0 && <section className="inspector-card">
                 <div className="section-heading">
                   <h2>The next big thing</h2>
                   <Badge>{projects.length}</Badge>
                 </div>
                 <div className="inspector-body">
-                  {projects.length ? (
+                  {
                     projects.slice(0, 3).map((project) => {
                       const progress = Math.min(
                         100,
@@ -365,48 +500,25 @@ export default function OfficeView({
                         </button>
                       );
                     })
-                  ) : (
-                    <>
-                      <span className="object-icon">
-                        <Icon name="projects" size={25} />
-                      </span>
-                      <h3>A vision is not a product.</h3>
-                      <p>
-                        {employees.length
-                          ? "Your team is ready. Give them something to build before they start a podcast."
-                          : "First, hire a founding team. Then turn your pitch into a product someone might pay for."}
-                      </p>
-                      <Button
-                        variant="primary"
-                        icon="plus"
-                        onClick={() =>
-                          navigate?.(
-                            employees.length ? "projects" : "employees",
-                          )
-                        }
-                      >
-                        {employees.length
-                          ? "Create your first project"
-                          : "Hire your founding team"}
-                      </Button>
-                    </>
-                  )}
+                  }
                 </div>
-              </section>
+              </section>}
               <section className="mentor-card">
                 <div className="mentor-heading">
-                  <CharacterPortrait id="erlich" name="Erik Bachmann" />
+                  <span className="mentor-avatar">EB</span>
                   <div>
                     Erik Bachmann
-                    <small>Incubator owner · 10% stakeholder</small>
+                    <small>Incubator owner · {(ownership(deals) / 9).toFixed(1)}% stake</small>
                   </div>
-                  <Icon name="more" />
+
                 </div>
                 <blockquote>
                   “
                   {
                     [
-                      "The garage isn’t small. It’s an exclusive, high-density innovation campus.",
+                      office.size === "hacker_den"
+                        ? "The garage isn’t small. It’s an exclusive, high-density innovation campus."
+                        : "Look at this place. We’re one espresso machine away from a second mortgage.",
                       "You don’t need revenue. You need a better explanation for not having revenue.",
                       "A pivot is just a mistake with a press release.",
                       "The coffee machine is not an expense. It is your entire retention strategy.",
@@ -417,19 +529,6 @@ export default function OfficeView({
                 <span className="eyebrow">UNSOLICITED FOUNDER ADVICE</span>
               </section>
             </>
-          )}
-          {next && (
-            <section className="expansion-card">
-              <LocationArtwork size={next.id} className="expansion-location" />
-              <span className="eyebrow">THINK OUTSIDE THE GARAGE</span>
-              <h3>Room for a bigger ego.</h3>
-              <p>
-                {next.name} · {next.baseCapacity} base seats
-              </p>
-              <Button icon="arrow" onClick={() => setExpand(true)}>
-                Explore expansion <span>{dollars(next.upgradeCost)}</span>
-              </Button>
-            </section>
           )}
         </aside>
       </div>
@@ -442,12 +541,15 @@ export default function OfficeView({
           Day {days + 1} of changing the world <Icon name="arrow" size={16} />
         </span>
       </div>
-      {previewId && <UpgradePreview initialId={previewId} onClose={() => setPreviewId(null)} />}
       {expand && next && (
         <Modal title={`Move to ${next.name}`} onClose={() => setExpand(false)}>
           <div className="modal-body">
-            <LocationArtwork size={next.id} className="lease-location" />
-            <p>{next.description}</p>
+            <div className="lease-preview">
+              <Suspense fallback={<div className="office-scene scene-loading">Opening {next.name}…</div>}>
+                <OfficeScene previewSize={next.id} wins={wins} selectedSlot={null} />
+              </Suspense>
+            </div>
+            <p>{officeStyles[next.id].detail}</p>
             <div className="bonus-list">
               <div>
                 <span>One-time relocation</span>
@@ -463,15 +565,21 @@ export default function OfficeView({
               </div>
             </div>
             <p className="muted">
-              Your installed upgrades keep their bonuses. Furnishing areas
-              follow the new floor plan.
+              {money < next.upgradeCost ? dollars(next.upgradeCost - money) + " more needed" : dollars(money - next.upgradeCost) + " after the move"} · {next.baseCapacity - layout.baseCapacity} more base seats.
+              {" "}All installed equipment keeps its level and bonuses.
             </p>
             <Button
               variant="primary"
               disabled={money < next.upgradeCost}
               onClick={() => {
                 useGameStore.getState().upgradeOfficeSize();
+                if (useGameStore.getState().office.size !== next.id) return;
+                if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches && loadIntroSettings().playMoves)
+                  onScreen?.({ layout: next, replay: false });
+                setArrival(next.baseCapacity - layout.baseCapacity);
+                requestAnimationFrame(() => panel.current?.scrollIntoView({block: "start"}));
                 setSelectedId(null);
+                setSiteId(undefined);
                 setExpand(false);
               }}
             >

@@ -19,9 +19,9 @@ const getCompletedResearchCount = (state: EventGameState) =>
   state.researchNodes.filter((node) => node.completed).length;
 const hasSeenEvent = (state: EventGameState, id: string) => state.eventHistory.includes(id);
 
-const isEarlyStage = (state: EventGameState) => getOfficeSize(state) === 'hacker_den';
-const isMidStage = (state: EventGameState) => ['small', 'medium'].includes(getOfficeSize(state));
-const isLateStage = (state: EventGameState) => ['large', 'campus'].includes(getOfficeSize(state));
+const isEarlyStage = (state: EventGameState) => ['hacker_den', 'house'].includes(getOfficeSize(state));
+const isMidStage = (state: EventGameState) => ['small', 'half', 'medium'].includes(getOfficeSize(state));
+const isLateStage = (state: EventGameState) => ['large', 'building', 'campus'].includes(getOfficeSize(state));
 const isHostel = (state: EventGameState) => ['hacker_den', 'small'].includes(getOfficeSize(state));
 
 export interface GameEvent {

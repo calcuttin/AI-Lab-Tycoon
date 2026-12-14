@@ -17,6 +17,7 @@ afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks()
 describe('illustrated garage controls', () => {
   it('selects real furnishing areas without charging money and retains the selection across views', async () => {
     await act(async () => root.render(<OfficeView />));
+    act(() => button('Garage view').click());
     const money = useGameStore.getState().money;
     act(() => button('Main Work Area:').click());
     expect(host.querySelector('[aria-label="Main Work Area inspection"]')).not.toBeNull();
@@ -32,6 +33,7 @@ describe('illustrated garage controls', () => {
     let hidden = false;
     vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
     await act(async () => root.render(<OfficeView />));
+    act(() => button('Garage view').click());
     expect(host.querySelector('.illustrated-garage')?.getAttribute('data-running')).toBe('false');
     act(() => useGameStore.setState({ isPaused: false }));
     expect(host.querySelector('.illustrated-garage')?.getAttribute('data-running')).toBe('true');
@@ -40,19 +42,21 @@ describe('illustrated garage controls', () => {
   });
   it('keeps furnishing controls usable if the backdrop fails', async () => {
     await act(async () => root.render(<OfficeView />));
+    act(() => button('Garage view').click());
     act(() => host.querySelector('.garage-backdrop')!.dispatchEvent(new Event('error')));
     expect(host.textContent).toContain('The garage image couldn’t load');
     act(() => button('Closet:').click());
     expect(host.querySelector('[aria-label="Closet inspection"]')).not.toBeNull();
-    expect(host.querySelector('.hq-inspector')?.textContent).toContain('Closet');
+    expect(host.querySelector('.hq-inspector')?.textContent).toContain('Storage bay');
   });
   it('opens distinct close-ups, returns focus to the garage, and recovers from a failed detail image', async () => {
     await act(async () => root.render(<OfficeView />));
+    act(() => button('Garage view').click());
     act(() => button('Main Work Area:').click());
     expect(host.querySelector('.garage-inspection-photo img')?.getAttribute('src')).toContain('/desks-1600.jpg');
     act(() => button('Coffee corner').click());
     expect(host.querySelector('.garage-inspection-photo img')?.getAttribute('src')).toContain('/coffee-1600.jpg');
-    expect(host.querySelector('.hq-inspector')?.textContent).toContain('Corner Space');
+    expect(host.querySelector('.hq-inspector')?.textContent).toContain('Break corner');
     act(() => host.querySelector('.garage-inspection-photo img')!.dispatchEvent(new Event('error')));
     expect(host.querySelector('[role="status"]')?.textContent).toContain('close-up couldn’t load');
     act(() => button('Storage').click());

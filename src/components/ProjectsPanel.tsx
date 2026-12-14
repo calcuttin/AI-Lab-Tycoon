@@ -1,10 +1,11 @@
-import EmployeePortrait from "./EmployeePortrait";
+import { launchIncome } from "../store/valley";
+import { OfferNotice, Reviews, RivalChallenge } from "./ValleyNews";
 import { useState } from "react";
+import type { View } from "./GameScreen";
 import { useGameStore, type Project } from "../store/gameStore";
-import { projectTypes } from "../data/projectTypes";
+import ProjectPlanner from "./ProjectPlanner";
 import { useTeamAssignment } from "../hooks/useTeamAssignment";
-import { showNotification } from "../systems/feedback";
-import { Button, Badge, Modal, PageHeader } from "./ui/Primitives";
+import { Button, Badge, PageHeader } from "./ui/Primitives";
 import Icon from "./ui/Icon";
 
 function ProjectCard({ project }: { project: Project }) {
@@ -23,6 +24,7 @@ function ProjectCard({ project }: { project: Project }) {
     Math.max(0, Math.floor((project.progress / project.maxProgress) * 100)),
   );
   const impact = getTeamImpact(project);
+  const onLeave = teamMembers.length > 0 && teamMembers.every(e => e.career?.leaveUntil);
   return (
     <article className="project-card">
       <div className="project-card-heading">
@@ -30,7 +32,7 @@ function ProjectCard({ project }: { project: Project }) {
           <Icon name="chip" size={24} />
         </span>
         <Badge tone={teamMembers.length ? "green" : "amber"}>
-          {teamMembers.length ? "IN DEVELOPMENT" : "NEEDS A TEAM"}
+          {onLeave ? "ON LEAVE" : teamMembers.length ? "IN DEVELOPMENT" : "NEEDS A TEAM"}
         </Badge>
       </div>
       <h3>{project.name}</h3>
@@ -51,9 +53,9 @@ function ProjectCard({ project }: { project: Project }) {
       </div>
       <div className="project-stats">
         <div>
-          <small>EST. SHIP DATE</small>
+          <small>TIME TO LAUNCH</small>
           <strong>
-            {impact.etaDays === null ? "Unassigned" : `${impact.etaDays} days`}
+            {onLeave ? "On hold" : impact.etaDays === null ? "Unassigned" : `${impact.etaDays} ${impact.etaDays === 1 ? "day" : "days"}`}
           </strong>
         </div>
         <div>
@@ -62,7 +64,7 @@ function ProjectCard({ project }: { project: Project }) {
         </div>
         <div>
           <small>TEAM MORALE</small>
-          <strong>{Math.round(impact.morale)}%</strong>
+          <strong>{onLeave ? "—" : Math.round(impact.morale) + "%"}</strong>
         </div>
       </div>
       <div className="section-title">
@@ -80,7 +82,7 @@ function ProjectCard({ project }: { project: Project }) {
             aria-label={`Remove ${e.name} from project`}
             onClick={() => removeFromTeam(e.id)}
           >
-            {e.name}
+            {e.name}{e.career?.leaveUntil && " · Back day " + (e.career.leaveUntil + 1)}
             <Icon name="close" size={11} />
           </button>
         ))}
@@ -108,7 +110,7 @@ function ProjectCard({ project }: { project: Project }) {
           ))}
           {!availableEmployees.length && (
             <p className="muted">
-              Everyone is assigned. Hire someone or move a teammate from another
+              No one is available. Hire someone or move a teammate from another
               project.
             </p>
           )}
@@ -117,59 +119,16 @@ function ProjectCard({ project }: { project: Project }) {
     </article>
   );
 }
-export default function ProjectsPanel() {
+export default function ProjectsPanel({ navigate }: { navigate?: (view: View) => void }) {
   const projects = useGameStore((s) => s.projects);
   const employees = useGameStore((s) => s.employees);
-  const money = useGameStore((s) => s.money);
-  const unlocked = useGameStore((s) => s.unlockedProjectTypes);
   const shipped = useGameStore((s) => s.totalProjectsCompleted);
+  const products = useGameStore((s) => s.shippedProducts);
+  const paused = useGameStore((s) => s.isPaused);
   const [open, setOpen] = useState(false);
-  const [selectedType, setSelectedType] = useState("");
-  const [teamIds, setTeamIds] = useState<string[]>([]);
-  const [name, setName] = useState("");
   const available = employees.filter(
-    (e) => !projects.some((p) => p.team.includes(e.id)),
+    (e) => !e.career?.leaveUntil && !projects.some((p) => p.team.includes(e.id)),
   );
-  const type = projectTypes.find((t) => t.id === selectedType);
-  const validIds = teamIds.filter((id) => available.some((e) => e.id === id));
-  const canStart =
-    !!type &&
-    money >= type.baseCost &&
-    validIds.length >= type.minTeamSize &&
-    validIds.length <= type.maxTeamSize;
-  const openProject = () => {
-    setSelectedType("");
-    setTeamIds([]);
-    setName("");
-    setOpen(true);
-  };
-  const start = () => {
-    if (!type || !canStart) return;
-    const state = useGameStore.getState();
-    const team = validIds.filter(
-      (id) =>
-        state.employees.some((e) => e.id === id) &&
-        !state.projects.some((p) => p.team.includes(id)),
-    );
-    if (team.length < type.minTeamSize || !state.spendMoney(type.baseCost))
-      return;
-    state.addProject({
-      id: crypto.randomUUID(),
-      name: name.trim() || type.name,
-      type: type.id,
-      complexity: type.complexity,
-      progress: 0,
-      maxProgress: type.baseTime,
-      team,
-      quality: type.baseQuality,
-      marketAppeal: type.marketAppeal,
-    });
-    setOpen(false);
-    showNotification(
-      "Project started. The demo is now only slightly fictional.",
-      "success",
-    );
-  };
   return (
     <>
       <PageHeader
@@ -177,7 +136,7 @@ export default function ProjectsPanel() {
         title="Less pitching. More shipping."
         description="Turn your world-changing vision into something with a release date."
         action={
-          <Button variant="primary" icon="plus" onClick={openProject}>
+          <Button variant="primary" icon="plus" onClick={() => setOpen(true)}>
             New project
           </Button>
         }
@@ -187,11 +146,21 @@ export default function ProjectsPanel() {
           <strong>{projects.length}</strong> in development
         </span>
         <span>
-          <strong>{available.length}</strong> people available
+          <strong>{available.length}</strong> {available.length === 1 ? "person" : "people"} available
         </span>
         <span>
-          <strong>{shipped}</strong> products shipped
+          <strong>{shipped}</strong> {shipped === 1 ? "product" : "products"} shipped
         </span>
+      </div>
+      {paused && projects.some((p) => p.team.length > 0) && (
+        <div className="next-move">
+          <div><span className="eyebrow">SIMULATION PAUSED</span><h2>Your team is ready to build.</h2></div>
+          <Button variant="primary" icon="play" onClick={() => useGameStore.getState().togglePause()}>Play simulation</Button>
+        </div>
+      )}
+      <div className="project-rival">
+        <RivalChallenge brief />
+        <OfferNotice />
       </div>
       {projects.length ? (
         <div className="project-grid">
@@ -199,7 +168,7 @@ export default function ProjectsPanel() {
             <ProjectCard key={p.id} project={p} />
           ))}
         </div>
-      ) : (
+      ) : products.length ? null : (
         <div className="empty-state">
           <span className="object-icon">
             <Icon name="projects" size={26} />
@@ -210,110 +179,36 @@ export default function ProjectsPanel() {
               ? "The team is ready. Pick a product, assign the people, and see if the world actually needs another chatbot."
               : "First, hire your founding team from the Team tab. Then pick a product and put those equity promises to work."}
           </p>
-          <Button icon="plus" variant="primary" onClick={openProject}>
-            Plan your first project
-          </Button>
+          {employees.length ? (
+            <Button icon="plus" variant="primary" onClick={() => setOpen(true)}>
+              {shipped ? "Plan another project" : "Plan your first project"}
+            </Button>
+          ) : (
+            <Button icon="team" variant="primary" onClick={() => navigate?.("employees")}>Hire a teammate</Button>
+          )}
         </div>
       )}
-      {open && (
-        <Modal title="Build the next big thing" onClose={() => setOpen(false)}>
-          <div className="modal-body">
-            <span className="eyebrow">01 / PICK YOUR WORLD-CHANGING IDEA</span>
-            <div className="choice-grid">
-              {projectTypes
-                .filter((t) => unlocked.includes(t.id))
-                .map((t) => (
-                  <button
-                    key={t.id}
-                    className={`choice-card ${selectedType === t.id ? "selected" : ""}`}
-                    aria-pressed={selectedType === t.id}
-                    onClick={() => {
-                      setSelectedType(t.id);
-                      setTeamIds([]);
-                    }}
-                  >
-                    <strong>{t.name}</strong>
-                    <small>{t.description}</small>
-                    <span>
-                      <span>${t.baseCost.toLocaleString()}</span>
-                      <span>
-                        {t.minTeamSize}–{t.maxTeamSize} people
-                      </span>
-                      <span>{t.complexity} complexity</span>
-                    </span>
-                  </button>
-                ))}
+      {products.length > 0 && (
+        <section className="product-shelf">
+          <h2>Live products</h2>
+          {products.slice().reverse().map((product) => (
+            <div className="release-card" key={product.id}>
+            <article>
+              <Icon name="chip" size={24} />
+              <div><h3>{product.name}</h3>
+                <small>Launched {new Date(product.unlockedAt).toLocaleDateString("en-US")}
+                  {product.quality != null && ` · ${product.quality.toFixed(1)}/10 quality`}
+                  {product.launchRevenue != null && ` · $${product.launchRevenue.toLocaleString()} at launch`}
+                </small>
+              </div>
+              <strong>+${launchIncome(product).toLocaleString()}/day <small>base revenue</small></strong>
+            </article>
+            <Reviews product={product} latest={product === products[products.length - 1]} />
             </div>
-            {type && (
-              <>
-                <label className="eyebrow" htmlFor="project-name">
-                  PROJECT NAME
-                </label>
-                <input
-                  id="project-name"
-                  value={name}
-                  maxLength={80}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder={type.name}
-                  style={{
-                    display: "block",
-                    width: "100%",
-                    margin: "9px 0 23px",
-                  }}
-                />
-                <span className="eyebrow">
-                  02 / ASSEMBLE THE TEAM · {validIds.length} /{" "}
-                  {type.maxTeamSize}
-                </span>
-                <div className="choice-grid">
-                  {available.map((e) => (
-                    <button
-                      className={`choice-card ${validIds.includes(e.id) ? "selected" : ""}`}
-                      aria-pressed={validIds.includes(e.id)}
-                      key={e.id}
-                      disabled={
-                        !validIds.includes(e.id) &&
-                        validIds.length >= type.maxTeamSize
-                      }
-                      onClick={() =>
-                        setTeamIds((ids) =>
-                          ids.includes(e.id)
-                            ? ids.filter((id) => id !== e.id)
-                            : [...ids, e.id],
-                        )
-                      }
-                    >
-                      <span className="staff-choice-identity"><EmployeePortrait employee={e} /><strong>{e.name}</strong></span>
-                      <small>
-                        {e.role} · Development {e.skills.development} · Research{" "}
-                        {e.skills.research}
-                      </small>
-                    </button>
-                  ))}
-                </div>
-                {!available.length && (
-                  <p>
-                    No one available. Hire from the Team tab or free someone
-                    from another project.
-                  </p>
-                )}
-                <p className="muted">
-                  {money < type.baseCost
-                    ? `You need $${(type.baseCost - money).toLocaleString()} more to fund this project.`
-                    : `Assign at least ${type.minTeamSize} ${type.minTeamSize === 1 ? "person" : "people"}. Work progresses while the simulation is running.`}
-                </p>
-              </>
-            )}
-            <div className="modal-actions">
-              <Button onClick={() => setOpen(false)}>Cancel</Button>
-              <Button variant="primary" disabled={!canStart} onClick={start}>
-                Start project
-                {type ? ` · $${type.baseCost.toLocaleString()}` : ""}
-              </Button>
-            </div>
-          </div>
-        </Modal>
+          ))}
+        </section>
       )}
+      {open && <ProjectPlanner onClose={() => setOpen(false)} />}
     </>
   );
 }

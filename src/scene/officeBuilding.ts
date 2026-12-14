@@ -183,7 +183,12 @@ export function buildOfficeBuilding({ scene, room, assets: a, size, night, width
     box(workshop, 0.65, 0.94, 0.25, 0.65, 0.17, 0.35, '#8b4936');
     box(workshop, -0.75, 0.95, 0.24, 0.24, 0.16, 0.25, '#66716a', 0.4, 0.6);
     a.sign(room, 'GARAGE LAB', 'The valuation is mostly potential.', 2.1, 0.48, -w * 0.28, 0.62, rear + 0.12);
-    a.floorFan(room, left + 0.65, rear + 0.7);
+    const fan = a.group(room, left + 0.65, rear + 0.7, -0.3);
+    a.cylinder(fan, 0, 0.045, 0, 0.21, 0.24, 0.09, '#394849');
+    a.cylinder(fan, 0, 0.48, 0, 0.026, 0.036, 0.84, '#8a9794');
+    a.cylinder(fan, 0, 0.91, 0, 0.31, 0.31, 0.14, '#384648').rotation.x = Math.PI / 2;
+    for (let i = 0; i < 6; i++)
+      box(fan, 0, 0.91, 0.08, 0.59, 0.012, 0.01, '#b1bcb9').rotation.z = i * Math.PI / 6;
     // Conduit and breaker panel belong only to this first, improvised headquarters.
     box(room, left + 0.13, 2.67, 0, 0.032, 0.032, d - 0.3, '#7b857c', 0.4, 0.6);
     box(room, left + 0.18, 1.86, rear + 0.55, 0.2, 0.6, 0.42, '#929c91', 0.45, 0.45);

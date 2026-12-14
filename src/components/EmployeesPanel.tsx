@@ -1,4 +1,3 @@
-import EmployeePortrait from "./EmployeePortrait";
 import { useState } from "react";
 import {
   useGameStore,
@@ -10,7 +9,12 @@ import { getCharacter } from "../data/characters";
 import { getLayoutById } from "../data/officeLayouts";
 import { Button, Badge, Modal, PageHeader } from "./ui/Primitives";
 import { showNotification } from "../systems/feedback";
-import Icon from "./ui/Icon";
+import { lifeOf, personality, thought } from "../store/teamStories";
+import { TeamInbox } from "./TeamInbox";
+import { jobTitle } from "../store/employeeCare";
+import EmployeePortrait from "./EmployeePortrait";
+import ProjectPlanner from "./ProjectPlanner";
+import type { View } from "./GameScreen";
 
 function Skills({ employee }: { employee: Employee }) {
   return (
@@ -30,19 +34,26 @@ function Skills({ employee }: { employee: Employee }) {
 function Identity({ employee }: { employee: Employee }) {
   return (
     <div className="employee-identity">
-      <EmployeePortrait employee={employee} className="character-portrait--employee" />
+      <EmployeePortrait employee={employee} />
       <div>
         <h3>{getCharacter(employee.id)?.name ?? employee.name}</h3>
-        <small>{employee.role}</small>
+        <small>{jobTitle(employee)}</small>
       </div>
     </div>
   );
 }
-export default function EmployeesPanel() {
+export default function EmployeesPanel({ navigate }: { navigate?: (view: View) => void }) {
+  const [planning, setPlanning] = useState(false);
+  const day = useGameStore(s => s.daysPlayed);
   const employees = useGameStore((s) => s.employees);
   const office = useGameStore((s) => s.office);
   const projects = useGameStore((s) => s.projects);
   const money = useGameStore((s) => s.money);
+  const [shortlist, setShortlist] = useState(() => {
+    const list: Employee[] = [];
+    while (list.length < 3) list.push(generateRandomEmployee([...employees, ...list]));
+    return list;
+  });
   const [candidate, setCandidate] = useState<Employee | null>(null);
   const [departure, setDeparture] = useState<Employee | null>(null);
   const capacity =
@@ -54,6 +65,9 @@ export default function EmployeesPanel() {
     const state = useGameStore.getState();
     if (!state.spendMoney(candidate.salary)) return;
     state.addEmployee(candidate);
+    if (shortlist.includes(candidate)) {
+      setShortlist(shortlist.map(e => e === candidate ? generateRandomEmployee([...employees, ...shortlist]) : e));
+    }
     setCandidate(null);
     showNotification(
       `${candidate.name} joined. Someone should explain the equity.`,
@@ -70,7 +84,7 @@ export default function EmployeesPanel() {
           <Button
             icon="plus"
             variant="primary"
-            onClick={() => setCandidate(generateRandomEmployee([...employees, ...(candidate ? [candidate] : [])]))}
+            onClick={() => setCandidate(generateRandomEmployee([...employees, ...shortlist]))}
           >
             Find talent
           </Button>
@@ -90,13 +104,21 @@ export default function EmployeesPanel() {
           <strong>
             {
               employees.filter(
-                (e) => !projects.some((p) => p.team.includes(e.id)),
+                (e) => !e.career?.leaveUntil && !projects.some((p) => p.team.includes(e.id)),
               ).length
             }
           </strong>{" "}
           available for a project
         </span>
       </div>
+      <TeamInbox />
+      {employees.some(e => !e.career?.leaveUntil) && !projects.length && (
+        <div className="next-move">
+          <div><span className="eyebrow">NEXT UP</span><h2>Give your team something to build.</h2></div>
+          <Button variant="primary" icon="arrow" onClick={() => setPlanning(true)}>Plan a project</Button>
+        </div>
+      )}
+      {planning && <ProjectPlanner onClose={() => setPlanning(false)} onStarted={() => navigate?.("projects")} />}
       {employees.length ? (
         <div className="employee-grid">
           {employees.map((employee) => {
@@ -104,14 +126,11 @@ export default function EmployeesPanel() {
             return (
               <article className="employee-card" key={employee.id}>
                 <Identity employee={employee} />
-                <p className="employee-quote">
-                  {getCharacter(employee.id)?.catchphrase ??
-                    (employee.traits.length
-                      ? employee.traits.join(" · ")
-                      : "“I was told there would be meaningful equity.”")}
-                </p>
+                <div className="person-tag">{personality(employee).name} · {Math.round(lifeOf(employee).energy)}% energy</div>
+                <p className="employee-quote">“{thought(employee, day, projects)}”</p>
                 <Badge tone={project ? "green" : "amber"}>
-                  {project
+                  {employee.career?.leaveUntil ? "ON LEAVE · BACK DAY " + (employee.career.leaveUntil + 1)
+                    : employee.career?.dispute ? "IN CONFLICT" : (employee.career?.strain ?? 0) >= 50 ? "UNDER STRAIN" : project
                     ? `BUILDING · ${project.name}`
                     : "AVAILABLE FOR YOUR VISION"}
                 </Badge>
@@ -125,6 +144,8 @@ export default function EmployeesPanel() {
                 <div className="ui-progress">
                   <div style={{ width: `${employee.morale}%` }} />
                 </div>
+                <Button variant="secondary" aria-label={`Check in with ${employee.name}`}
+                  onClick={() => useGameStore.getState().talkTo(employee.id)}>{employee.career?.leaveUntil ? "View profile" : "Check in"}</Button>
                 <div className="employee-footer">
                   <span>${employee.salary.toLocaleString()} / month</span>
                   <Button
@@ -139,24 +160,23 @@ export default function EmployeesPanel() {
           })}
         </div>
       ) : (
-        <div className="empty-state">
-          <span className="object-icon">
-            <Icon name="team" size={27} />
-          </span>
-          <h2>You can’t put “vision” on payroll.</h2>
-          <p>
-            Hire your first engineer, researcher, or wildly overconfident
-            manager. They’ll appear in your office, ready to turn caffeine into
-            intellectual property.
-          </p>
-          <Button
-            variant="primary"
-            icon="plus"
-            onClick={() => setCandidate(generateRandomEmployee([...employees, ...(candidate ? [candidate] : [])]))}
-          >
-            Meet a candidate
-          </Button>
-        </div>
+        <section className="shortlist">
+          <h2>{day === 0 ? "Pick your first teammate" : "Meet the candidates"}</h2>
+          <p>Development and management drive speed. Creativity and research improve quality.</p>
+          <div className="shortlist-grid">
+            {shortlist.map((person) => (
+              <article className="employee-card" key={person.id}>
+                <Identity employee={person} />
+                <p className="employee-quote">“{personality(person).voice}”</p>
+                <Skills employee={person} />
+                <div className="employee-footer">
+                  <span>${person.salary.toLocaleString()} / month</span>
+                  <Button onClick={() => setCandidate(person)} aria-label={`Meet ${person.name}`}>Meet {person.name.split(" ")[0]}</Button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
       )}
       {candidate && (
         <Modal
@@ -165,10 +185,9 @@ export default function EmployeesPanel() {
         >
           <div className="modal-body">
             <Identity employee={candidate} />
-            <p style={{ marginTop: 20 }}>
-              {candidate.traits.join(" · ") ||
-                "Highly motivated. Mildly suspicious of the compensation package."}
-            </p>
+            <p className="person-tag">{personality(candidate).name} · {candidate.traits.join(" · ") || candidate.role}</p>
+            <p>{personality(candidate).bio}</p>
+            <p className="employee-quote">“{personality(candidate).voice}”</p>
             <Skills employee={candidate} />
             <div className="bonus-list">
               <div>
@@ -194,7 +213,7 @@ export default function EmployeesPanel() {
               <p>You need more cash to cover the signing cost.</p>
             )}
             <div className="modal-actions">
-              <Button onClick={() => setCandidate(generateRandomEmployee([...employees, ...(candidate ? [candidate] : [])]))}>
+              <Button onClick={() => setCandidate(generateRandomEmployee([...employees, ...shortlist]))}>
                 Next candidate
               </Button>
               <Button
@@ -229,13 +248,6 @@ export default function EmployeesPanel() {
                 variant="danger"
                 onClick={() => {
                   const state = useGameStore.getState();
-                  state.projects
-                    .filter((p) => p.team.includes(departure.id))
-                    .forEach((p) =>
-                      state.updateProject(p.id, {
-                        team: p.team.filter((id) => id !== departure.id),
-                      }),
-                    );
                   state.removeEmployee(departure.id);
                   setDeparture(null);
                 }}

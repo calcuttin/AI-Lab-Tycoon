@@ -14,8 +14,9 @@ export default function IntroSettingsModal({
   const [introMuted, setIntroMuted] = useState(
     () => loadIntroSettings().introMuted,
   );
+  const [playMoves, setPlayMoves] = useState(() => loadIntroSettings().playMoves);
   const save = () => {
-    saveIntroSettings({ skipIntro, introMuted });
+    saveIntroSettings({ skipIntro, introMuted, playMoves });
     onClose();
   };
   return (
@@ -43,7 +44,11 @@ export default function IntroSettingsModal({
             checked={introMuted}
             onChange={(e) => setIntroMuted(e.target.checked)}
           />
-          Mute intro music by default
+          Mute film music by default
+        </label>
+        <label style={{ display: "flex", gap: 12, marginBottom: 20, fontSize: 12 }}>
+          <input type="checkbox" checked={playMoves} onChange={e => setPlayMoves(e.target.checked)} />
+          Play arrival films when moving offices
         </label>
         <div className="modal-actions">
           {onReplayIntro && (

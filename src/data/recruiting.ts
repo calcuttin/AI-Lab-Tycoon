@@ -1,4 +1,4 @@
-import { chooseStaffPortraitId } from "./staffPortraits";
+import { choosePortrait } from "./employeeIdentity";
 import type { Employee } from "../store/gameStore";
 
 let employeeCounter = 0;
@@ -31,7 +31,7 @@ const generateRandomName = () => {
   return `${firstNames[Math.floor(Math.random() * firstNames.length)]} ${lastNames[Math.floor(Math.random() * lastNames.length)]}`;
 };
 
-export const generateRandomEmployee = (existingStaff: readonly Employee[] = []): Employee => {
+export const generateRandomEmployee = (staff: Employee[] = []): Employee => {
   const roles: Employee["role"][] = [
     "researcher",
     "engineer",
@@ -60,10 +60,10 @@ export const generateRandomEmployee = (existingStaff: readonly Employee[] = []):
 
   employeeCounter++;
 
+  const id = `emp-${Date.now()}-${employeeCounter}-${Math.random().toString(36).substr(2, 9)}`;
   return {
-    id: `emp-${Date.now()}-${employeeCounter}-${Math.random().toString(36).substr(2, 9)}`,
+    id, portrait: choosePortrait(id, staff),
     name: generateRandomName(),
-    portraitId: chooseStaffPortraitId(existingStaff),
     role,
     skills: baseSkills,
     salary,

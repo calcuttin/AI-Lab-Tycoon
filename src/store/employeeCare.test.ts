@@ -1,0 +1,165 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useGameStore as game, type Employee, type Project } from "./gameStore";
+import { advanceCare, jobTitle } from "./employeeCare";
+import { lifeOf, officeMoments, onboard } from "./teamStories";
+import { generateRandomEmployee } from "../data/recruiting";
+
+const state = game.getState;
+const employee: Employee = { id: "a", name: "Casey Lee", role: "engineer", traits: [],
+  salary: 4000, morale: 77, skills: { development: 6, management: 2, creativity: 3, research: 2 } };
+const peer = { ...employee, id: "b", name: "Jamie Chen" };
+const project: Project = { id: "p", name: "Atlas", type: "chatbot-basic", complexity: "simple",
+  team: ["a","b"], progress: 0, maxProgress: 1500, quality: 1, marketAppeal: 0 };
+function tick(days: number) {
+  for (let i=0; i<days; i++) state().advanceDay();
+}
+beforeEach(() => {
+  localStorage.clear();
+  state().initializeGame();
+  vi.spyOn(Math, "random").mockReturnValue(0.99);
+  game.setState({ money: 500000, isPaused: false });
+});
+afterEach(() => vi.restoreAllMocks());
+
+it("honors a pay review once, including after reloading a pending request", () => {
+  state().addEmployee(employee);
+  tick(55);
+  const req = state().employees[0].career!.request!;
+  expect(req.kind).toBe("raise");
+  state().initializeGame();
+  expect(state().loadGame()).toBe(true);
+  expect(state().respond("a", req.opened - 1, "accept")).toBe(false);
+  expect(state().respond("a", req.opened, "accept")).toBe(true);
+  expect(state().respond("a", req.opened, "accept")).toBe(false);
+  expect(state().employees[0].salary).toBe(4400);
+  expect(state().loadGame()).toBe(true);
+  expect(state().employees[0].salary).toBe(4400);
+});
+
+it("ties promotions to releases, role and skill and converts interns to their strongest discipline", () => {
+  for (const role of ["intern","engineer"] as const) {
+    const e = { ...employee, role, life: { ...lifeOf(employee), launches: 1, joined: 0 } };
+    game.setState(advanceCare([e], [], [], 39, false));
+    expect(state().employees[0].career?.request?.kind).toBe("promotion");
+    expect(state().respond("a",39,"accept")).toBe(true);
+    const promoted = state().employees[0];
+    expect(jobTitle(promoted)).toBe(role === "intern" ? "engineer" : "Senior engineer");
+    expect(promoted.skills.development).toBe(7);
+    expect(promoted.salary).toBe(4720);
+  }
+});
+
+it("keeps a seat and salary during paid leave but pauses work and training until return", () => {
+  const tired = { ...employee, life: { ...lifeOf(employee), energy: 20 } };
+  game.setState({ employees: [tired], projects: [{ ...project, team: ["a"] }] });
+  tick(1);
+  expect(state().employees[0].career?.request?.kind).toBe("leave");
+  state().respond("a",1,"accept");
+  const start = state().projects[0].progress;
+  expect(officeMoments(state())).toEqual([]);
+  state().trainEmployee("a","development");
+  expect(state().employees[0].salary).toBe(4000);
+  tick(6);
+  expect(state().employees[0].career?.leaveUntil).toBe(8);
+  tick(1);
+  expect(state().projects[0].progress).toBe(start);
+  expect(state().employees[0].career?.leaveUntil).toBeUndefined();
+  expect(lifeOf(state().employees[0]).energy).toBeGreaterThan(85);
+  tick(1);
+  expect(state().projects[0].progress).toBeGreaterThan(start);
+});
+
+it("creates a real dispute under crunch, freezes bonding, and charges for mediation just once", () => {
+  game.setState({ employees: [employee,peer], projects: [project], policy: "crunch" });
+  tick(10);
+  const req = state().employees[0].career!.request!;
+  expect(req).toMatchObject({kind:"conflict",peerId:"b"});
+  expect(officeMoments(state())[0].answer).toBe(req.answer);
+  const strength = lifeOf(state().employees[0]).bonds.b;
+  tick(2);
+  expect(lifeOf(state().employees[1]).bonds.a).toBe(strength);
+  game.setState({money: 500});
+  expect(state().respond("a",req.opened,"accept")).toBe(false);
+  game.setState({money: 1000});
+  expect(state().respond("a",req.opened,"accept")).toBe(true);
+  expect(state().money).toBe(250);
+  expect(lifeOf(state().employees[1]).bonds.a).toBe(strength + 8);
+  expect(lifeOf(state().employees[0]).bonds.b).toBe(strength + 8);
+  expect(state().employees.some(e => e.career?.dispute)).toBe(false);
+});
+
+it("clears a shared conflict when a participant leaves", () => {
+  game.setState({ employees: [employee,peer], projects: [project], policy: "crunch" });
+  tick(10);
+  state().removeEmployee("b");
+  expect(state().employees[0].career?.request).toBeUndefined();
+  expect(state().employees[0].career?.dispute).toBeUndefined();
+});
+
+it("pauses after repeated neglect and actually removes the employee when the warning expires", () => {
+  let roster = [onboard(employee,0)];
+  let day = 0;
+  for (; day < 140 && !roster[0].career?.request?.reason; ) {
+    roster = advanceCare(roster, [], [], ++day, false).employees;
+  }
+  expect(roster[0].career?.request?.kind).toBe("notice");
+  expect(lifeOf(roster[0]).memories.filter(m => m.text.includes("never heard"))).toHaveLength(2);
+  game.setState({ daysPlayed: day, employees: [...roster, peer], projects: [project] });
+  tick(13);
+  expect(state().employees).toHaveLength(2);
+  tick(1);
+  expect(state().employees.map(e => e.id)).toEqual(["b"]);
+  expect(state().projects[0].team).toEqual(["b"]);
+  expect(lifeOf(state().employees[0]).bonds.a).toBeUndefined();
+  expect(state().departures[0].id).toBe("a");
+  expect(state().loadGame()).toBe(true);
+  expect(state().departures[0].name).toBe(employee.name);
+});
+
+it("stops the clock at breaking point and allows a retention deal", () => {
+  game.setState({ employees: [{ ...employee, morale: 20, career: { strain: 99 } }] });
+  tick(30);
+  expect(state().daysPlayed).toBe(1);
+  expect(state().isPaused).toBe(true);
+  expect(state().respond("a",1,"compromise")).toBe(false);
+  expect(state().respond("a",1,"accept")).toBe(true);
+  expect(state().employees[0].career).toMatchObject({ strain: 0, leaveUntil: 8 });
+  expect(state().employees[0].salary).toBe(4480);
+  expect(state().departures).toHaveLength(0);
+});
+
+it("remembers a close friend leaving and loses the bond", () => {
+  const friend = { ...peer, life: { ...lifeOf(peer), bonds: {a: 30} } };
+  const leaving = { ...employee, career: { strain: 100 }, life: { ...lifeOf(employee), bonds: {b: 30} } };
+  game.setState({employees: [leaving, friend]});
+  tick(1);
+  const before = state().employees[1].morale;
+  expect(state().respond("a",1,"decline")).toBe(true);
+  expect(state().employees[0].morale).toBe(before - 4);
+  expect(lifeOf(state().employees[0]).bonds.a).toBeUndefined();
+  expect(lifeOf(state().employees[0]).memories[0].text).toContain("Casey resigned");
+});
+
+it.each(["promotion", "raise", "leave", "conflict", "burnout"] as const)("tailors retention to %s", grievance => {
+  const e = { ...employee, career: { strain: 100, grievance } };
+  const { employees } = advanceCare([e], [], [], 10, false);
+  game.setState({ employees, daysPlayed: 10 });
+  expect(state().respond("a",10,"accept")).toBe(true);
+  const kept = state().employees[0];
+  expect(kept.career?.strain).toBe(0);
+  expect(kept.career?.request).toBeUndefined();
+  expect(kept.salary).toBe(grievance === "promotion" ? 4720 : grievance === "raise" ? 4480 : 4000);
+  expect(kept.career?.leaveUntil).toBe(grievance === "conflict" ? 13 : ["burnout","leave"].includes(grievance) ? 24 : undefined);
+  expect(state().money).toBe(grievance === "conflict" ? 499250 : 500000);
+  if (grievance === "promotion") expect(jobTitle(kept)).toBe("Senior engineer");
+});
+
+it("keeps old identities intact and assigns distinct portraits to the first 50 new hires", () => {
+  const roster: Employee[] = [employee];
+  while (roster.length <= 50) roster.push(generateRandomEmployee(roster));
+  expect(new Set(roster.map(e => e.portrait)).size).toBe(51);
+  game.setState({ employees: roster });
+  state().saveGame();
+  expect(state().loadGame()).toBe(true);
+  expect(state().employees.map(e => e.portrait)).toEqual(roster.map(e => e.portrait));
+});

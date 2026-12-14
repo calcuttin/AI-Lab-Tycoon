@@ -20,7 +20,7 @@ export default function ResearchTree() {
   const employees = useGameStore((state) => state.employees);
   const money = useGameStore((state) => state.money);
   const startResearch = useGameStore((state) => state.startResearch);
-  const hasResearcher = employees.some((e) => e.role === 'researcher');
+  const hasResearcher = employees.some((e) => !e.career?.leaveUntil && e.role === 'researcher');
 
   const handleStartResearch = (nodeId: string) => {
     startResearch(nodeId);
@@ -47,7 +47,7 @@ export default function ResearchTree() {
             color: '#dfc893',
           }}
         >
-          ⚠️ Research requires a <strong>researcher</strong> on staff. Hire a researcher (Team panel) to make progress on research nodes.
+          ⚠️ Research requires a <strong>researcher</strong> at work. Hire one in Team or wait for their return from leave.
         </div>
       )}
 

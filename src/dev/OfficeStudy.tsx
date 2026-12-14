@@ -30,7 +30,7 @@ export default function OfficeStudy() {
   const plan = useMemo(() => getOfficeFloorplan(size, upgrades, employees.length), [size, upgrades, employees]);
   useEffect(() => {
     if (!host.current) return;
-    const scene = createOfficeScene(host.current, { size, upgrades, employees, night }, setSelected);
+    const scene = createOfficeScene(host.current, { size, upgrades, employees, night, launches: 0, wins: 0, rounds: 0, stake: 100 }, setSelected, () => {}, true);
     controller.current = scene;
     scene.setSimulation(true, 1);
     return () => { controller.current = null; scene.dispose(); };
@@ -59,7 +59,7 @@ export default function OfficeStudy() {
     </div>
     <div className="office-study-canvas" ref={host} />
     <div className="office-study-areas" aria-label="Focus furnishing area">
-      {plan.areas.map(({ slot }) => <button key={slot.id} aria-pressed={selected === slot.id} onClick={() => { setSelected(slot.id); controller.current?.focus(slot.id); }}>{slot.name}</button>)}
+      {plan.areas.map(({ slot }) => <button key={slot.id} aria-pressed={selected === slot.id} onClick={() => { setSelected(slot.id); controller.current?.showUpgrade(slot.id); }}>{slot.name}</button>)}
     </div>
     <p className="office-study-note">Drag to orbit. Select a room to move closer. These fixtures do not read or change your saved company.</p>
   </main>;

@@ -43,6 +43,9 @@ const stages: Record<OfficeSizeId, {
   width: number; depth: number; workColumns: number; deskColumns: number; serviceColumns: number;
 }> = {
   hacker_den: { width: 10.8, depth: 8.5, workColumns: 1, deskColumns: 2, serviceColumns: 1 },
+  house: { width: 14, depth: 11, workColumns: 2, deskColumns: 2, serviceColumns: 1 },
+  half: { width: 19, depth: 16, workColumns: 2, deskColumns: 3, serviceColumns: 2 },
+  building: { width: 30, depth: 26, workColumns: 3, deskColumns: 4, serviceColumns: 3 },
   small: { width: 16.4, depth: 13.4, workColumns: 2, deskColumns: 2, serviceColumns: 1 },
   medium: { width: 22, depth: 19, workColumns: 2, deskColumns: 3, serviceColumns: 2 },
   large: { width: 27, depth: 23, workColumns: 2, deskColumns: 3, serviceColumns: 2 },
