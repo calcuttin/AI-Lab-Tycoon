@@ -1,4 +1,4 @@
-export const FILM_DURATION = 44;
+export const FILM_DURATION = 36;
 type Point = readonly [number, number, number];
 export interface FilmShot {
   start: number;
@@ -17,7 +17,7 @@ export interface FilmShot {
 export const filmShots: FilmShot[] = [
   {
     start: 0,
-    end: 9,
+    end: 6,
     place: "01 / THE PENINSULA",
     title: "Welcome to the Valley.",
     caption: "Where every exit is an opportunity.",
@@ -28,8 +28,8 @@ export const filmShots: FilmShot[] = [
     lens: 42,
   },
   {
-    start: 9,
-    end: 18,
+    start: 6,
+    end: 12,
     place: "02 / THE CAMPUS",
     title: "Making the world a better place.",
     caption: "One proprietary ecosystem at a time.",
@@ -40,8 +40,8 @@ export const filmShots: FilmShot[] = [
     lens: 47,
   },
   {
-    start: 18,
-    end: 27,
+    start: 12,
+    end: 18,
     place: "03 / THE NEXT BIG THING",
     title: "Infinite growth. Finite parking.",
     caption: "The valuation is mostly architectural.",
@@ -52,8 +52,8 @@ export const filmShots: FilmShot[] = [
     lens: 46,
   },
   {
-    start: 27,
-    end: 35,
+    start: 18,
+    end: 24,
     place: "04 / THE NEIGHBORHOOD",
     title: "Every empire starts somewhere.",
     caption: "Usually in a residential zoning violation.",
@@ -64,8 +64,8 @@ export const filmShots: FilmShot[] = [
     lens: 46,
   },
   {
-    start: 35,
-    end: FILM_DURATION,
+    start: 24,
+    end: 30,
     place: "05 / YOUR HEADQUARTERS",
     title: "Big ideas. Small runway.",
     caption: "A garage. A laptop. An unreasonable amount of confidence.",
@@ -74,6 +74,15 @@ export const filmShots: FilmShot[] = [
     lookFrom: [-48, 2.4, -9],
     lookTo: [-48, 2.2, -9],
     lens: 43,
+  },
+  {
+    start: 30,
+    end: FILM_DURATION,
+    place: "06 / THE FIRST COMMIT",
+    title: "Make something worth the hype.",
+    caption: "The world-changing part is still on the whiteboard.",
+    from: [-48, 3.8, -2], to: [-48, 3.2, -5],
+    lookFrom: [-48, 2, -9], lookTo: [-48, 2, -9], lens: 52,
   },
 ];
 

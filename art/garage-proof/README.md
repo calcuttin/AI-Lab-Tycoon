@@ -33,4 +33,4 @@ Use `--still --draft` for a faster 720p lighting check. Source downloads, the ed
 - `art/garage-proof/garage-proof.blend`: local editable source scene
 - `art/garage-proof/render-manifest.json`: encoded duration and format
 
-Frames 25–120 form the final four seconds of the game’s opening. See [the film build notes](../../docs/UI_SYSTEM.md#cinematic-valley-opening) for the complete edit.
+The garage dolly appears in chapter five of the [original 36-second film](../valley-film/README.md). The [current opening](../../docs/UI_SYSTEM.md#cinematic-valley-opening) ends with Garage 404 from **Found a startup**.

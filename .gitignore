@@ -42,3 +42,10 @@ public/intro/realism/garage-proof-draft.png
 
 # Rebuild the opening's working files with scripts/film/opening.py.
 art/opening/
+
+# Full film editable sources and intermediate frames.
+art/valley-film/*.blend*
+art/valley-film/frames/
+art/valley-film/shot-*.png
+art/game-assets/*.blend*
+art/valley-film/valley-master.mp4

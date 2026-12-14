@@ -10,7 +10,7 @@ class IntroAudio {
   private nextTime = 0;
   private started = false;
 
-  start(muted = false) {
+  start(muted = false, offsetSeconds = 0) {
     if (muted || this.started) return;
     window.clearTimeout(this.fadeTimer);
     try {
@@ -24,7 +24,7 @@ class IntroAudio {
       this.master.gain.setValueAtTime(0.0001, this.ctx.currentTime);
       this.master.gain.linearRampToValueAtTime(0.2, this.ctx.currentTime + 0.6);
       this.started = true;
-      this.step = 0;
+      this.step = Math.floor(offsetSeconds / (60 / 112 / 2));
       this.nextTime = this.ctx.currentTime + 0.05;
       this.schedule();
       this.timer = window.setInterval(() => this.schedule(), 80);
