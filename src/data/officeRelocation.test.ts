@@ -62,11 +62,16 @@ describe("moving office equipment", () => {
   it("maps an existing lease to its new level and unpacks old utility equipment", () => {
     const game = useGameStore.getState;
     game().initializeGame();
-    game().saveGame();
-    const save = JSON.parse(localStorage.getItem("aiLabTycoonSave")!);
-    Object.assign(save.office, { level: 2, size: "small", rent: 1500 });
-    save.office.installedUpgrades.push({ slotId: "carried-closet", upgradeId: "it_closet", level: 2 });
-    localStorage.setItem("aiLabTycoonSave",JSON.stringify(save));
+    localStorage.setItem("aiLabTycoonSave", JSON.stringify({
+      currentDate: "2025-01-02", money: 100000, reputation: 0, researchPoints: 0,
+      office: {
+        level: 2, size: "small", rent: 1500,
+        installedUpgrades: [
+          { slotId: "main_work", upgradeId: "basic_desks", level: 1 },
+          { slotId: "carried-closet", upgradeId: "it_closet", level: 2 },
+        ],
+      },
+    }));
     expect(game().loadGame()).toBe(true);
     expect(game().office).toMatchObject({ level: 3, size: "small", rent: 1500 });
     expect(game().office.installedUpgrades).toContainEqual({ slotId: "closet", upgradeId: "it_closet", level: 2 });

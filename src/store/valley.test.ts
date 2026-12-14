@@ -148,13 +148,16 @@ describe('investment meetings', () => {
 });
 
 it('loads older companies without assigning imaginary reviews or deals', () => {
-  const product = launch();
-  const save = JSON.parse(localStorage.getItem('aiLabTycoonSave')!);
-  delete save.funding;
-  delete save.shippedProducts[0].reception;
-  localStorage.setItem('aiLabTycoonSave', JSON.stringify(save));
+  // Model the old format directly so new save fields cannot leak into this fixture.
+  const product = { id: 'legacy', name: 'Helpline', dailyRevenue: 120, unlockedAt: '2025-01-01' };
+  localStorage.setItem('aiLabTycoonSave', JSON.stringify({
+    currentDate: '2025-01-02', money: 100000, reputation: 0, researchPoints: 0,
+    shippedProducts: [product],
+  }));
   expect(state().loadGame()).toBe(true);
   state().respondToReviews(product.id, 'community');
+  expect(state().shippedProducts[0]).toEqual(product);
+  expect(state().money).toBe(100000);
   expect(launchIncome(state().shippedProducts[0])).toBe(product.dailyRevenue);
   expect(state().funding).toEqual(initialFunding());
 });
