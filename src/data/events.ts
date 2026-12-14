@@ -19,9 +19,9 @@ const getCompletedResearchCount = (state: EventGameState) =>
   state.researchNodes.filter((node) => node.completed).length;
 const hasSeenEvent = (state: EventGameState, id: string) => state.eventHistory.includes(id);
 
-const isEarlyStage = (state: EventGameState) => getOfficeSize(state) === 'hacker_den';
-const isMidStage = (state: EventGameState) => ['small', 'medium'].includes(getOfficeSize(state));
-const isLateStage = (state: EventGameState) => ['large', 'campus'].includes(getOfficeSize(state));
+const isEarlyStage = (state: EventGameState) => ['hacker_den', 'house'].includes(getOfficeSize(state));
+const isMidStage = (state: EventGameState) => ['small', 'half', 'medium'].includes(getOfficeSize(state));
+const isLateStage = (state: EventGameState) => ['large', 'building', 'campus'].includes(getOfficeSize(state));
 
 export interface GameEvent {
   id: string;
@@ -46,28 +46,6 @@ export interface GameEvent {
 }
 
 export const gameEvents: GameEvent[] = [
-  {
-    id: 'vc-funding',
-    title: 'Russ Hanneman Wants to Invest',
-    description:
-      "A flashy billionaire with a car that has doors that go 'like this' wants to invest. He's offering $50,000 but wants 10% of your company (reputation hit).",
-    probability: 0.15,
-    triggerCondition: (state) => isEarlyStage(state) && getMoney(state) < 200000,
-    choices: [
-      {
-        id: 'accept',
-        label: 'Take the Money',
-        description: "His money's good, even if his advice isn't",
-        effects: { money: 50000, reputation: -5 },
-      },
-      {
-        id: 'decline',
-        label: 'Politely Decline',
-        description: 'Keep your independence',
-        effects: { reputation: 10 },
-      },
-    ],
-  },
   {
     id: 'open-source',
     title: 'Open Source Request from Gilfoyle',

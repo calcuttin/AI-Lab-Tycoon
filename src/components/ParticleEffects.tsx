@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { subscribeToParticles, type ParticlePayload } from '../systems/feedback';
 
 interface Particle {
@@ -12,10 +12,12 @@ interface Particle {
 }
 
 export default function ParticleEffects() {
+  const nextId = useRef(0);
   const [particles, setParticles] = useState<Particle[]>([]);
 
   useEffect(() => {
     return subscribeToParticles((payload: ParticlePayload) => {
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
       const colors = {
         money: ['#22c55e', '#16a34a'],
         reputation: ['#f59e0b', '#d97706'],
@@ -27,7 +29,7 @@ export default function ParticleEffects() {
 
       for (let i = 0; i < 15; i++) {
         newParticles.push({
-          id: Date.now() + i,
+          id: nextId.current++,
           x: payload.x,
           y: payload.y,
           vx: (Math.random() - 0.5) * 4,

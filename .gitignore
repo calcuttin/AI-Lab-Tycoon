@@ -25,3 +25,20 @@ dist-ssr
 
 output/
 .claude/
+
+# Downloaded film source assets and Blender render intermediates.
+# Reproduce with scripts/film/fetch_assets.py and render_garage.py.
+art/garage-proof/assets/
+art/garage-proof/*.blend*
+art/garage-proof/frames/
+art/garage-proof/*.log
+scripts/film/__pycache__/
+public/intro/realism/garage-proof-draft.png
+
+# Local credentials
+.env
+.env.*
+!.env.example
+
+# Rebuild the opening's working files with scripts/film/opening.py.
+art/opening/

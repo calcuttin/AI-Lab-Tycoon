@@ -1,7 +1,7 @@
 // Audio system using Web Audio API
 // Generates sounds procedurally - no external audio files needed
 
-type SoundType = 'click' | 'success' | 'warning' | 'error' | 'cash' | 'research' | 'levelup' | 'notification';
+type SoundType = 'garage' | 'click' | 'success' | 'warning' | 'error' | 'cash' | 'research' | 'levelup' | 'notification';
 
 class AudioManager {
   private ctx: AudioContext | null = null;
@@ -46,6 +46,12 @@ class AudioManager {
     if (this.muted) return;
 
     switch (sound) {
+      case 'garage':
+        // A low latch clunk with a short metallic ring.
+        this.playTone(116, 0.23, 'triangle', 0.46);
+        this.playTone(345, 0.14, 'triangle', 0.18);
+        this.playTone(704, 0.055, 'sine', 0.09);
+        break;
       case 'click':
         this.playTone(800, 0.05, 'square', 0.15);
         break;

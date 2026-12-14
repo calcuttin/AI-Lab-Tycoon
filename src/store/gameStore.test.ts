@@ -25,6 +25,17 @@ describe('gameStore', () => {
     useGameStore.getState().initializeGame();
   });
 
+  it('leaves opening play uninterrupted and separates seed cash from revenue', () => {
+    const state = useGameStore.getState();
+    state.syncStoryMilestones();
+    expect(useGameStore.getState().activeStoryMilestone).toBeNull();
+    expect(isAchievementUnlocked('100k', state)).toBe(false);
+    useGameStore.setState({ money: 30, totalRevenueEver: 100_000 });
+    state.syncStoryMilestones();
+    expect(useGameStore.getState().activeStoryMilestone?.id).toBe('first-100k');
+    expect(isAchievementUnlocked('100k', useGameStore.getState())).toBe(true);
+  });
+
   it('saves and loads core state', () => {
     useGameStore.setState({ money: 12345, reputation: 42 });
     useGameStore.getState().saveGame();
@@ -202,7 +213,6 @@ describe('gameStore', () => {
         reputationBonus: 0,
         burnoutReduction: 0,
       },
-      () => 1
     );
 
     expect(updated[0].morale).toBe(60 - 5 + 1 + 2);
@@ -515,7 +525,9 @@ describe('gameStore', () => {
     expect(useGameStore.getState().dailyLogs).toHaveLength(1);
   });
 
-  it('evaluates room achievements from live office state', () => {
+  it('only awards interior design after furnishing beyond the starter desks', () => {
+    expect(isAchievementUnlocked('first-room', useGameStore.getState())).toBe(false);
+    expect(useGameStore.getState().installUpgrade('corner_1', 'coffee_corner')).toBe(true);
     expect(isAchievementUnlocked('first-room', useGameStore.getState())).toBe(true);
   });
 

@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import {
   calculateRoomBonuses,
   calculateUpgradeBonuses,
@@ -30,13 +30,13 @@ export function useTeamAssignment(project: Project | null) {
   const teamMembers = project
     ? employees.filter((e) => project.team.includes(e.id))
     : [];
-  const availableEmployees = project
+  const availableEmployees = useMemo(() => project
     ? employees.filter(
         (e) =>
-          !project.team.includes(e.id) &&
+          !e.career?.leaveUntil && !project.team.includes(e.id) &&
           !projects.some((p) => p.id !== project.id && p.team.includes(e.id))
       )
-    : [];
+    : [], [employees, project, projects]);
 
   const toggleExpand = useCallback(() => {
     setIsExpanded((prev) => !prev);
@@ -44,10 +44,10 @@ export function useTeamAssignment(project: Project | null) {
 
   const addToTeam = useCallback(
     (employeeId: string) => {
-      if (!project || !type || teamMembers.length >= type.maxTeamSize) return;
+      if (!project || !type || !availableEmployees.some(e => e.id === employeeId) || teamMembers.length >= type.maxTeamSize) return;
       updateProject(project.id, { team: [...project.team, employeeId] });
     },
-    [project, type, teamMembers.length, updateProject]
+    [project, type, teamMembers.length, updateProject, availableEmployees]
   );
 
   const removeFromTeam = useCallback(
@@ -62,7 +62,7 @@ export function useTeamAssignment(project: Project | null) {
 
   const getTeamImpact = useCallback(
     (proj: Project): TeamImpact => {
-      const team = employees.filter((e) => proj.team.includes(e.id));
+      const team = employees.filter((e) => !e.career?.leaveUntil && proj.team.includes(e.id));
       if (team.length === 0) {
         return {
           dailyProgress: 0,

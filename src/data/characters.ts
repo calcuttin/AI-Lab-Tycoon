@@ -20,7 +20,7 @@ export interface StoryMilestone {
   title: string;
   description: string;
   triggerCondition: {
-    type: 'money' | 'reputation' | 'employees' | 'projects' | 'research';
+    type: 'money' | 'revenue' | 'reputation' | 'employees' | 'projects' | 'research';
     value: number;
   };
   reward?: {
@@ -250,12 +250,12 @@ export const storyMilestones: StoryMilestone[] = [
   },
   {
     id: 'first-hire',
-    title: 'First Additional Hire',
-    description: 'You\'ve hired your first new team member beyond the core trio! Jared is thrilled.',
+    title: 'Four on Payroll',
+    description: 'You\'ve hired your fourth team member! Jared is thrilled.',
     triggerCondition: { type: 'employees', value: 4 },
     characterDialogue: {
       characterId: 'jared',
-      text: "Our first additional hire! I'm so proud. I've already planned their welcome party, quarterly reviews, and retirement celebration.",
+      text: "Four people! I'm so proud. I've already planned their welcome party, quarterly reviews, and retirement celebration.",
     },
   },
   {
@@ -272,8 +272,8 @@ export const storyMilestones: StoryMilestone[] = [
   {
     id: 'first-100k',
     title: 'Showing Promise',
-    description: 'You\'ve reached $100,000. VCs are starting to notice.',
-    triggerCondition: { type: 'money', value: 100000 },
+    description: 'You\'ve earned $100,000 in revenue. VCs are starting to notice.',
+    triggerCondition: { type: 'revenue', value: 100000 },
     characterDialogue: {
       characterId: 'monica',
       text: "These numbers are interesting. I might be able to get you a meeting with the Raviga partners.",

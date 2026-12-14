@@ -3,11 +3,13 @@ const SETTINGS_KEY = 'aiLabTycoon_settings';
 export interface IntroSettings {
   skipIntro: boolean;
   introMuted: boolean;
+  playMoves: boolean;
 }
 
 const defaultSettings: IntroSettings = {
   skipIntro: false,
   introMuted: false,
+  playMoves: true,
 };
 
 export function loadIntroSettings(): IntroSettings {
@@ -18,6 +20,7 @@ export function loadIntroSettings(): IntroSettings {
     return {
       skipIntro: parsed.skipIntro ?? false,
       introMuted: parsed.introMuted ?? false,
+      playMoves: parsed.playMoves ?? true,
     };
   } catch {
     return { ...defaultSettings };

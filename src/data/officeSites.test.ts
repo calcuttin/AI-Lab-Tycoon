@@ -1,0 +1,35 @@
+import { expect, it } from "vitest";
+import { getLayoutById } from "./officeLayouts";
+import { officeSites, seatPlan } from "./officeSites";
+import { useGameStore } from "../store/gameStore";
+
+it("preserves independent finishes, department assignments and furniture through both expansions and reload",()=>{
+  const game=useGameStore.getState;
+  game().initializeGame();
+  useGameStore.setState({money:3_000_000});
+  for(let i=0;i<5;i++) game().upgradeOfficeSize();
+  expect(officeSites(game().office.size).map(s=>s.id)).toEqual([7,8,9]);
+  game().styleOffice({floor:"Slate",accent:"Clay"},7);
+  game().styleOffice({floor:"Oak",greenery:true},8);
+  game().assignDepartment("engineer","product_area");
+  game().assignDepartment("engineer","game_room");
+  expect(game().installUpgrade("cafeteria","coffee_corner")).toBe(true);
+  expect(game().moveEquipment("cafeteria","game_room")).toBe(true);
+  game().upgradeOfficeSize();
+  expect(officeSites(game().office.size)).toHaveLength(12);
+  game().upgradeOfficeSize();
+  expect(game().loadGame()).toBe(true);
+  const {office}=game();
+  expect(office.size).toBe("campus");
+  expect(office.finishes).toEqual({7:{floor:"Slate",accent:"Clay"},8:{floor:"Oak",greenery:true}});
+  expect(office.assignments).toEqual({engineer:"product_area"});
+  expect(office.installedUpgrades.some(u=>u.upgradeId==="coffee_corner" && u.slotId==="game_room")).toBe(true);
+  const desks=getLayoutById(office.size)!.slots.filter(s=>s.type==="workstation");
+  const staff=[{role:"engineer"},{role:"designer"},{role:"engineer"}] as const;
+  const zones=seatPlan([...staff],desks,office.assignments);
+  const assigned=desks.findIndex(s=>s.id==="product_area");
+  expect(zones[assigned]).toEqual([staff[0],staff[2]]);
+  expect(officeSites(office.size).find(s=>s.id===desks[assigned].site)?.code).toBe("B4");
+  game().assignDepartment("engineer");
+  expect(game().office.assignments).toEqual({});
+});

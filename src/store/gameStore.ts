@@ -1,3 +1,7 @@
+import { advanceCare, decide, type Career, type Departure, type Decision } from './employeeCare';
+import { developTeam, lifeOf, onboard, remember, supportTeam, withoutTeammate, type Life, type Support } from './teamStories';
+import { compete, labShare, launchIncome, profileFor, responses, reviewLaunch, rivalHeadline, rivalRecord, rivals, type Reception, type Response } from './valley';
+import { incomingOffer, initialFunding, leverage, negotiate, founderLegacy, ownership, roundNames, type Counter, type Funding } from './investors';
 import { create } from 'zustand';
 import { projectTypes } from '../data/projectTypes';
 import { gameEvents } from '../data/events';
@@ -5,8 +9,13 @@ import { getInitialEmployees } from '../data/initialTeam';
 import type { EventGameState, GameEvent } from '../data/events';
 import { companyPhases, type CompanyPhaseId } from '../data/milestones';
 import { generateDailyChallenge, generateWeeklyChallenge, type Challenge, type ChallengeGoalType } from '../data/challenges';
-import { type RoomTypeId, getRoomTypeById, officeGridSizes, type OfficeSizeType, type RoomEffects } from '../data/roomTypes';
-import { type InstalledUpgrade, type OfficeSizeId, getUpgradeById, getLayoutById } from '../data/officeLayouts';
+import { type RoomTypeId, getRoomTypeById, officeGridSizes, type RoomEffects } from '../data/roomTypes';
+import { officeLayouts, officeOrder, type InstalledUpgrade, type OfficeSizeId, getUpgradeById, getLayoutById } from '../data/officeLayouts';
+import { defaultDesign, type OfficeDesign } from '../data/officeStyles';
+import { corePieces, isCore, type Piece, type FloorPlans } from '../data/floorPlan';
+import { inspectPlan } from '../data/walkGrid';
+import { officeSites, type Assignments } from '../data/officeSites';
+import { relocateOfficeUpgrades } from '../data/officeRelocation';
 import { playSound } from '../systems/audio';
 import { emitNotification, showNotification, triggerParticleEffect } from '../systems/feedback';
 import { computeProjectDailyProgress } from './projectProgress';
@@ -21,7 +30,7 @@ import {
   type CombinedBonuses,
   type OfficeRoom,
 } from './bonuses';
-import { findNextStoryMilestone } from './storyMilestones';
+import { evaluateStoryTrigger, findNextStoryMilestone } from './storyMilestones';
 
 export {
   calculateUpgradeBonuses,
@@ -44,6 +53,9 @@ export interface Employee {
   salary: number;
   morale: number;
   traits: string[];
+  life?: Life;
+  career?: Career;
+  portrait?: number;
 }
 
 export interface Project {
@@ -52,6 +64,7 @@ export interface Project {
   type: string;
   complexity: 'simple' | 'medium' | 'complex' | 'revolutionary';
   progress: number;
+  workdays?: number;
   maxProgress: number;
   team: string[]; // employee IDs
   quality: number;
@@ -73,7 +86,11 @@ export interface ResearchNode {
 
 export interface Office {
   level: number;
-  size: 'hacker_den' | 'small' | 'medium' | 'large' | 'campus';
+  size: OfficeSizeId;
+  design?: OfficeDesign;
+  finishes?: Record<number, Partial<OfficeDesign>>;
+  assignments?: Assignments;
+  floorPlans?: FloorPlans;
   upgrades: {
     computers: number;
     coffeeMachines: number;
@@ -103,6 +120,9 @@ export interface ShippedProduct {
   id: string;
   name: string;
   dailyRevenue: number;
+  launchRevenue?: number;
+  reception?: Reception;
+  quality?: number;
   unlockedAt: string;
 }
 
@@ -214,7 +234,6 @@ export function applyEmployeeMoraleForDay(
   moraleDeltasByEmployee: Map<string, number>,
   office: Office,
   combinedBonuses: CombinedBonuses,
-  rng: () => number = Math.random,
 ): Employee[] {
   return employees.map(emp => {
     let newMorale = emp.morale + (moraleDeltasByEmployee.get(emp.id) ?? 0);
@@ -234,14 +253,6 @@ export function applyEmployeeMoraleForDay(
       newMorale = Math.min(100, newMorale + combinedBonuses.moraleBonus);
     }
 
-    // Low morale warning
-    if (newMorale < 30 && rng() < 0.1) {
-      // Chance of employee leaving
-      if (rng() < 0.05) {
-        // Employee quits (handled separately)
-      }
-    }
-
     return {
       ...emp,
       morale: Math.max(0, Math.min(100, newMorale)),
@@ -258,7 +269,7 @@ export function calculateDailyFinance(
   const phase = companyPhases.find((p) => p.id === state.companyPhase);
   const passiveMultiplier = phase?.rewards?.passiveIncomeBonus ?? 1;
   const passiveIncome = Math.floor(
-    state.shippedProducts.reduce((sum, p) => sum + p.dailyRevenue, 0) * passiveMultiplier
+    state.shippedProducts.reduce((sum, p) => sum + launchIncome(p), 0) * passiveMultiplier
   );
   const totalRevenue = revenue + passiveIncome;
 
@@ -318,24 +329,6 @@ export interface CompetitorNewsItem {
   icon: string;
 }
 
-const competitorActions = [
-  { headline: '{name} launched a new AI chatbot product', icon: '🚀', shareBoost: 1.5, repBoost: 3 },
-  { headline: '{name} raised $200M in Series D funding', icon: '💰', shareBoost: 2, repBoost: 2 },
-  { headline: '{name} hired 50 top ML engineers', icon: '👥', shareBoost: 1, repBoost: 2 },
-  { headline: '{name} published breakthrough research paper', icon: '📄', shareBoost: 0.5, repBoost: 5 },
-  { headline: '{name} partnered with a Fortune 500 company', icon: '🤝', shareBoost: 2, repBoost: 3 },
-  { headline: '{name} open-sourced their latest model', icon: '🔓', shareBoost: -1, repBoost: 6 },
-  { headline: '{name} suffered a major data breach', icon: '🔒', shareBoost: -3, repBoost: -8 },
-  { headline: '{name} CEO made controversial AI safety claims', icon: '⚠️', shareBoost: -1, repBoost: -4 },
-  { headline: '{name} acquired a promising AI startup', icon: '🏢', shareBoost: 2.5, repBoost: 2 },
-  { headline: '{name} launched an enterprise AI platform', icon: '🖥️', shareBoost: 1.5, repBoost: 2 },
-  { headline: '{name} won a major government contract', icon: '🏛️', shareBoost: 3, repBoost: 4 },
-  { headline: '{name} product went viral on social media', icon: '📱', shareBoost: 2, repBoost: 3 },
-  { headline: '{name} faced regulatory scrutiny over AI ethics', icon: '⚖️', shareBoost: -2, repBoost: -5 },
-  { headline: '{name} released disappointing quarterly earnings', icon: '📉', shareBoost: -2, repBoost: -3 },
-  { headline: '{name} demoed AGI prototype at tech conference', icon: '🧠', shareBoost: 1, repBoost: 7 },
-];
-
 export function evolveCompetitors(
   competitors: Competitor[],
   daysPlayed: number,
@@ -343,32 +336,34 @@ export function evolveCompetitors(
 ): { competitors: Competitor[]; news: CompetitorNewsItem[] } {
   const news: CompetitorNewsItem[] = [];
 
+  const share = labShare(competitors);
+  let pressure = 0;
   const updatedCompetitors = competitors.map((c) => {
-    const shift = (rng() - 0.5) * 2;
-    let newShare = c.marketShare + shift;
-    let newRep = c.reputation;
-    const newActivity = [...c.recentActivity];
-
-    // ~15% chance per competitor per day to generate an action
-    if (rng() < 0.15) {
-      const action = competitorActions[Math.floor(rng() * competitorActions.length)];
-      const headline = action.headline.replace('{name}', c.name);
-      newShare += action.shareBoost;
-      newRep = Math.max(0, Math.min(100, newRep + action.repBoost));
-      newActivity.unshift(headline);
-      if (newActivity.length > 5) newActivity.pop();
-      news.push({ day: daysPlayed, competitor: c.name, headline, icon: action.icon });
+    const profile = profileFor(c.id);
+    const shift = (rng() - 0.5) * 1.2;
+    pressure += shift * 0.2;
+    let marketShare = c.marketShare + shift;
+    let reputation = c.reputation;
+    let recentActivity = c.recentActivity;
+    if (profile && rng() < profile.pace) {
+      const success = rng() < 0.68;
+      const change = success ? profile.reach : -profile.reach;
+      const headline = rivalHeadline(c, success);
+      marketShare += change;
+      pressure += change;
+      reputation = Math.max(0, Math.min(100, reputation + (success ? 2 : -3)));
+      recentActivity = [headline, ...recentActivity].slice(0, 5);
+      news.push({ day: daysPlayed, competitor: c.name, headline, icon: success ? '↗' : '↘' });
     }
-
-    newShare = Math.max(1, Math.min(45, newShare));
-    return { ...c, marketShare: newShare, reputation: newRep, recentActivity: newActivity };
+    return { ...c, marketShare: Math.max(0.5, marketShare), reputation, recentActivity };
   });
 
-  const totalCompShare = updatedCompetitors.reduce((s, c) => s + c.marketShare, 0);
-  const normalized = totalCompShare > 100
-    ? updatedCompetitors.map((c) => ({ ...c, marketShare: (c.marketShare / totalCompShare) * 100 }))
-    : updatedCompetitors;
-
+  // Rival wins erode a fraction of our audience. Small daily shifts exert less pressure than headline events.
+  const retained = Math.min(95, share * (1 - pressure * 0.008));
+  const total = updatedCompetitors.reduce((sum, c) => sum + c.marketShare, 0);
+  const normalized = updatedCompetitors.map(c => ({
+    ...c, marketShare: c.marketShare / total * (100 - retained),
+  }));
   return { competitors: normalized, news };
 }
 
@@ -508,9 +503,15 @@ export function getPhaseNotification(phaseName: string | null): NotificationPayl
   };
 }
 
+export function launchRevenue(project: Project) {
+  const base = project.marketAppeal * BALANCE.projectRevenue.baseMultiplier;
+  const teamBonus = 1 + project.team.length * BALANCE.projectRevenue.teamSizeBonusPerMember;
+  return Math.floor(base * (project.quality / 10) * teamBonus);
+}
+
 export function getProjectCompletionNotifications(projects: Project[]): NotificationPayload[] {
   return projects.map((project) => ({
-    message: `🎉 "${project.name}" completed! +$${Math.floor(project.marketAppeal * 1000 * (project.quality / 10)).toLocaleString()}`,
+    message: `🎉 "${project.name}" completed! +$${launchRevenue(project).toLocaleString()}`,
     type: 'success',
     duration: 4000,
   }));
@@ -529,7 +530,7 @@ export function updateProjectsForDay(
 
   const updatedProjects = state.projects
     .map(project => {
-      const team = state.employees.filter(e => project.team.includes(e.id));
+      const team = state.employees.filter(e => !e.career?.leaveUntil && project.team.includes(e.id));
       if (team.length === 0) return project;
 
       const progressPreview = computeProjectDailyProgress(
@@ -569,16 +570,9 @@ export function updateProjectsForDay(
 
       // Check if project is completed
       if (newProgress >= project.maxProgress && project.progress < project.maxProgress) {
-        completedProjects.push({
-          ...project,
-          quality: newQuality,
-        });
-
-        // Enhanced revenue calculation
-        const baseRevenue = project.marketAppeal * BALANCE.projectRevenue.baseMultiplier;
-        const qualityMultiplier = newQuality / 10;
-        const teamSizeBonus = 1 + (team.length * BALANCE.projectRevenue.teamSizeBonusPerMember);
-        revenue += Math.floor(baseRevenue * qualityMultiplier * teamSizeBonus);
+        const finished = { ...project, workdays: (project.workdays ?? 0) + 1, quality: newQuality, team: team.map(e => e.id) };
+        completedProjects.push(finished);
+        revenue += launchRevenue(finished);
 
         reputationGain += Math.floor(
           newQuality * BALANCE.projectRevenue.reputationPerQuality
@@ -597,6 +591,7 @@ export function updateProjectsForDay(
       return {
         ...project,
         progress: newProgress,
+        workdays: (project.workdays ?? 0) + 1,
         quality: newQuality,
       };
     })
@@ -616,7 +611,7 @@ export function updateResearchForDay(
   state: GameState,
   combinedBonuses: { researchBonus: number },
 ): ResearchUpdateResult {
-  const hasResearcher = state.employees.some((e) => e.role === 'researcher');
+  const hasResearcher = state.employees.some((e) => !e.career?.leaveUntil && e.role === 'researcher');
   const updatedResearch = state.researchNodes.map(node => {
     if (!node.unlocked || node.completed || node.progress === 0) return node;
     if (!hasResearcher) return node; // No progress without a researcher
@@ -671,6 +666,11 @@ export interface GameState {
   isPaused: boolean;
   
   // Game entities
+  conversationId: string | null;
+  departures: Departure[];
+  respond: (id: string, opened: number, choice: Decision) => boolean;
+  talkTo: (id: string | null) => void;
+  checkIn: (id: string, choice: Support, peerId?: string) => boolean;
   employees: Employee[];
   projects: Project[];
   researchNodes: ResearchNode[];
@@ -684,6 +684,12 @@ export interface GameState {
   unlockedTechnologies: string[];
   unlockedProjectTypes: string[];
   fundingRound: FundingRound;
+  funding: Funding;
+  meetingOpen: boolean;
+  setMeetingOpen: (open: boolean) => void;
+  counterOffer: (ask: Counter) => void;
+  resolveOffer: (accept: boolean) => void;
+  respondToReviews: (productId: string, response: Response) => void;
   companyPhase: CompanyPhaseId;
   
   // Challenges
@@ -739,6 +745,10 @@ export interface GameState {
   completeResearch: (nodeId: string) => void;
   upgradeOffice: (upgrade: keyof Office['upgrades']) => void;
   upgradeOfficeSize: () => void;
+  saveFloor: (site:number, items?:Piece[], surfaces?:OfficeDesign['surfaces']) => boolean;
+  styleOffice: (change: Partial<OfficeDesign>, site?: number) => void;
+  assignDepartment: (role: Employee["role"], slot?: string) => void;
+  moveEquipment: (from: string, to: string) => boolean;
   // Room system actions (legacy)
   placeRoom: (typeId: RoomTypeId, gridX: number, gridY: number) => boolean;
   removeRoom: (roomId: string) => void;
@@ -770,10 +780,15 @@ export function isAchievementUnlocked(id: string, state: GameState): boolean {
   const upgradeIds = new Set(installedUpgrades.map((upgrade) => upgrade.upgradeId));
 
   switch (id) {
+    case 'valley-champion': return rivalRecord(state.shippedProducts).champion;
+    case 'five-stars': return state.shippedProducts.some(p => p.reception?.stars === 5);
+    case 'counter-signed': return state.funding.deals.some(deal => deal.counter);
+    case 'market-leader': return state.competitors.length > 0 &&
+      labShare(state.competitors) > Math.max(...state.competitors.map(c => c.marketShare));
     case 'first-hire': return state.employees.length >= 1;
     case 'first-project': return state.projects.length >= 1;
     case 'first-completion': return state.totalProjectsCompleted >= 1;
-    case '100k': return state.money >= 100_000;
+    case '100k': return state.totalRevenueEver >= 100_000;
     case '500k': return state.money >= 500_000;
     case 'millionaire': return state.money >= 1_000_000;
     case 'team-5': return state.employees.length >= 5;
@@ -800,7 +815,7 @@ export function isAchievementUnlocked(id: string, state: GameState): boolean {
     case 'revenue-1m': return state.totalRevenueEver >= 1_000_000;
     case 'prestige': return state.prestigeLevel >= 1;
     case 'legacy-100': return state.legacyPoints >= 100;
-    case 'first-room': return installedUpgrades.length >= 1;
+    case 'first-room': return rooms.length > 0 || installedUpgrades.some(item => item.upgradeId !== 'basic_desks');
     case 'rooms-5': return installedUpgrades.length >= 5;
     case 'rooms-10': return installedUpgrades.length >= 10;
     case 'rooms-20': return installedUpgrades.length >= 20;
@@ -1018,7 +1033,9 @@ export const useGameStore = create<GameState>((set, get) => ({
   currentDate: initialDate,
   gameSpeed: 1,
   isPaused: true, // Start paused so player can get oriented
+  conversationId: null,
   employees: getInitialEmployees(),
+  departures: [],
   projects: [],
   researchNodes: initialResearchNodes,
   office: {
@@ -1048,6 +1065,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   unlockedTechnologies: [],
   unlockedProjectTypes: ['chatbot-basic'],
   fundingRound: 'none',
+  funding: initialFunding(),
+  meetingOpen: false,
   companyPhase: 'startup',
   dailyChallenge: generateDailyChallenge(0),
   weeklyChallenge: generateWeeklyChallenge(0),
@@ -1073,7 +1092,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   reputationHistory: [],
   competitorNews: [],
   unlockedAchievements: [],
-  triggeredStoryMilestones: [],
+  triggeredStoryMilestones: ['first-steps'], // Introduced in Headquarters.
   activeStoryMilestone: null,
   dailyLogs: [],
   monthlyReport: null,
@@ -1085,7 +1104,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   
   advanceDay: () => {
     const state = get();
-    if (state.isPaused) return;
+    if (state.isPaused || state.meetingOpen || state.conversationId) return;
     
     const newDate = new Date(state.currentDate);
     newDate.setDate(newDate.getDate() + 1);
@@ -1124,9 +1143,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     
     const newDaysPlayed = state.daysPlayed + 1;
     const contractResult = updateContractsForDay(state.contracts, newDaysPlayed);
-    const newProducts = completedProjects.map((project) => ({
+    const launches = completedProjects.map((project) => ({
       id: `product-${project.id}`,
       name: project.name,
+      quality: project.quality,
+      launchRevenue: launchRevenue(project),
       dailyRevenue: Math.max(
         BALANCE.passiveIncome.minDailyRevenue,
         Math.floor((project.quality * project.marketAppeal) / BALANCE.passiveIncome.qualityAppealDivisor),
@@ -1135,13 +1156,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     }));
     const dailyChallengeProgress = {
       ...state.dailyChallengeProgress,
-      ship_products: (state.dailyChallengeProgress.ship_products ?? 0) + newProducts.length,
+      ship_products: (state.dailyChallengeProgress.ship_products ?? 0) + launches.length,
       complete_contracts:
         (state.dailyChallengeProgress.complete_contracts ?? 0) + contractResult.completedCount,
     };
     const weeklyChallengeProgress = {
       ...state.weeklyChallengeProgress,
-      ship_products: (state.weeklyChallengeProgress.ship_products ?? 0) + newProducts.length,
+      ship_products: (state.weeklyChallengeProgress.ship_products ?? 0) + launches.length,
       complete_contracts:
         (state.weeklyChallengeProgress.complete_contracts ?? 0) + contractResult.completedCount,
     };
@@ -1154,14 +1175,17 @@ export const useGameStore = create<GameState>((set, get) => ({
     
     // Update employee morale based on office upgrades and rooms
     const rng = Math.random;
-    const updatedEmployees = applyEmployeeMoraleForDay(
+    const afterMorale = applyEmployeeMoraleForDay(
       state.employees,
       moraleDeltasByEmployee,
       state.office,
       combinedBonuses,
-      rng
     );
     
+    const care = advanceCare(developTeam(state, afterMorale, completedProjects), updatedProjects,
+      state.departures, newDaysPlayed, state.policy === 'crunch');
+    const updatedEmployees = care.employees;
+
     // Update unlocked project types (from both completed projects and research)
     const updatedUnlockedTypes = [...state.unlockedProjectTypes, ...newUnlockedTypes, ...newUnlockedProjectTypes];
     const uniqueUnlockedTypes = Array.from(new Set(updatedUnlockedTypes));
@@ -1231,14 +1255,30 @@ export const useGameStore = create<GameState>((set, get) => ({
     
     // Competitor evolution (market share shifts + dynamic actions)
     const competitorResult = evolveCompetitors(state.competitors, newDaysPlayed, rng);
-    const normalizedCompetitors = competitorResult.competitors;
-    const newCompetitorNews = [...competitorResult.news, ...state.competitorNews].slice(0, 20);
+    let normalizedCompetitors = competitorResult.competitors;
+    const launchNews: CompetitorNewsItem[] = [];
+    const newProducts = launches.map((product, i) => {
+      const project = completedProjects[i];
+      const base = projectTypes.find(t => t.id === project.type)?.baseQuality ?? project.quality;
+      const result = compete(normalizedCompetitors,
+        reviewLaunch(project, base, product.launchRevenue, state.totalProjectsCompleted + i));
+      normalizedCompetitors = result.companies;
+      const { reception } = result;
+      const profile = rivals[reception.rival];
+      const opponent = normalizedCompetitors.find(c => c.id === reception.rival);
+      const headline = `${profile.founder} on ${product.name} — “${reception.won ? profile.win : profile.loss}”`;
+      launchNews.push({ day: newDaysPlayed, competitor: opponent?.name ?? '', headline, icon: '★' });
+      return { ...product, reception };
+    });
+    const newCompetitorNews = [...launchNews, ...competitorResult.news, ...state.competitorNews].slice(0, 20);
+    // Use yesterday's launch count so an investor never steals the release celebration.
+    const pitch = incomingOffer(state.funding, state.fundingRound, newDaysPlayed, state.totalProjectsCompleted, rng);
     const dailyLog: DailyLog = {
       date: newDate.toISOString(),
       revenue: totalRevenue,
       expenses: dailyExpenses,
       projectsCompleted: completedProjects.length,
-      events: [],
+      events: care.events,
     };
     const isMonthlyRollover = newDate.getDate() === 1 && state.dailyLogs.length > 0;
     const monthlyReport = isMonthlyRollover
@@ -1254,7 +1294,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     
     set({
       currentDate: newDate,
-      projects: updatedProjects,
+      projects: care.projects,
+      departures: care.departures,
+      isPaused: state.isPaused || care.pause,
       researchNodes: unlockedResearch,
       employees: updatedEmployees,
       money: Math.max(0, newMoney) + challengeMoney,
@@ -1277,6 +1319,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       competitorNews: newCompetitorNews,
       contracts: contractResult.contracts,
       shippedProducts: [...state.shippedProducts, ...newProducts],
+      funding: pitch ? { ...state.funding, offer: pitch } : state.funding,
+      meetingOpen: state.meetingOpen || (!!pitch && state.funding.passes === 0),
       legacyPoints: state.legacyPoints + challengeLegacy,
       totalContractsCompleted: state.totalContractsCompleted + contractResult.completedCount,
       totalDailyChallengesCompleted: state.totalDailyChallengesCompleted + (dailyCompleted ? 1 : 0),
@@ -1288,11 +1332,18 @@ export const useGameStore = create<GameState>((set, get) => ({
       monthlyReport,
     });
     
+    for (const message of care.events) showNotification(message, message.endsWith('resigned.') ? 'error' : 'info');
+    if (pitch && state.funding.passes > 0) {
+      showNotification('A new offer is waiting in The Valley.', 'info');
+    }
     // Show notification for completed projects
     if (completedProjects.length > 0) {
       const projectNotifications = getProjectCompletionNotifications(completedProjects);
-      projectNotifications.forEach((detail) => {
-        emitNotification(detail);
+      projectNotifications.forEach((detail, index) => {
+        const review = newProducts[index].reception;
+        const founder = rivals[review.rival].founder;
+        const outcome = review.won ? `Beat ${founder}` : `${founder} won`;
+        emitNotification({ ...detail, message: `${detail.message} · ${review.stars}★ · ${outcome} · +${review.shareGain.toFixed(2)} pts share` });
       });
       // Trigger celebration particle effects and audio
       triggerParticleEffect('celebration', window.innerWidth / 2, window.innerHeight / 3);
@@ -1319,14 +1370,61 @@ export const useGameStore = create<GameState>((set, get) => ({
       updatedState,
       rng
     );
-    if (randomEvent.eventTriggered && randomEvent.event) {
+    if (!pitch && !newProducts.length && randomEvent.eventTriggered && randomEvent.event) {
       updatedState.triggerEvent(randomEvent.event);
     }
 
-    get().saveGame();
     get().syncStoryMilestones();
+    get().saveGame();
   },
   
+  setMeetingOpen: (open) => set({ meetingOpen: open && !!get().funding.offer }),
+
+  counterOffer: (ask) => {
+    const { funding, reputation, shippedProducts } = get();
+    const { offer } = funding;
+    if (!offer || offer.counter) return;
+    const { strong } = leverage(offer, reputation, shippedProducts);
+    set({ funding: { ...funding, offer: negotiate(offer, ask, strong) } });
+    get().saveGame();
+  },
+
+  resolveOffer: (accept) => {
+    const { funding, money, daysPlayed } = get();
+    const { offer } = funding;
+    if (!offer) return;
+    if (accept) {
+      const deals = [...funding.deals, { ...offer, day: daysPlayed }];
+      set({
+        fundingRound: offer.round, money: money + offer.cash, meetingOpen: false,
+        funding: { deals, offer: null, nextDay: daysPlayed + 7, passes: 0 },
+      });
+      showNotification(`${roundNames[offer.round]} closed · +$${offer.cash.toLocaleString()} · ${ownership(deals).toFixed(1)}% retained`, 'success');
+      playSound('levelup');
+    } else {
+      set({ meetingOpen: false, funding: { ...funding, passes: funding.passes + 1, nextDay: daysPlayed + 14, offer: null } });
+      showNotification('Passed. New offers can arrive in 14 game days.', 'info');
+    }
+    get().saveGame();
+  },
+
+  respondToReviews: (id, response) => {
+    const state = get();
+    const product = state.shippedProducts.find(p => p.id === id);
+    const review = product?.reception;
+    const action = responses[response];
+    if (!review || review.response || state.money < action.cost) return;
+    set({
+      money: state.money - action.cost, reputation: state.reputation + action.rep,
+      shippedProducts: state.shippedProducts.map(p => p !== product ? p :
+        { ...p, reception: { ...review, response } }),
+    });
+    get().syncStoryMilestones();
+    get().saveGame();
+    showNotification(`${product.name} · +$${action.income}/day${action.rep ? ' · +3 rep' : ''}`, 'success');
+    playSound('success');
+  },
+
   addMoney: (amount) => set((state) => ({ money: state.money + amount })),
   
   spendMoney: (amount) => {
@@ -1340,6 +1438,30 @@ export const useGameStore = create<GameState>((set, get) => ({
   
   addReputation: (amount) => set((state) => ({ reputation: state.reputation + amount })),
   
+  talkTo: (id) => {
+    if (id === null || get().employees.some(e => e.id === id)) set({ conversationId: id });
+  },
+
+  checkIn: (id, choice, peerId) => {
+    const state = get();
+    const employees = supportTeam(state.employees, id, choice, state.daysPlayed, peerId);
+    if (!employees) return false;
+    set({ employees });
+    get().saveGame();
+    return true;
+  },
+
+  respond: (id, opened, choice) => {
+    const state = get();
+    const result = decide(state, id, opened, choice);
+    if (!result) return false;
+    const resigned = result.departures !== state.departures;
+    set({ ...result, conversationId: resigned && state.conversationId === id ? null : state.conversationId });
+    if (resigned) showNotification(result.departures[0].name + ' resigned.', 'info');
+    get().saveGame();
+    return true;
+  },
+
   addEmployee: (employee) => {
     const state = get();
     if (state.employees.some(e => e.id === employee.id)) {
@@ -1349,14 +1471,16 @@ export const useGameStore = create<GameState>((set, get) => ({
     const hireCount = (state.dailyChallengeProgress.hire_employees ?? 0) + 1;
     const weekHireCount = (state.weeklyChallengeProgress.hire_employees ?? 0) + 1;
     set({
-      employees: [...state.employees, employee],
+      employees: [...state.employees, onboard(employee, state.daysPlayed)],
       dailyChallengeProgress: { ...state.dailyChallengeProgress, hire_employees: hireCount },
       weeklyChallengeProgress: { ...state.weeklyChallengeProgress, hire_employees: weekHireCount },
     });
   },
   
   removeEmployee: (id) => set((state) => ({
-    employees: state.employees.filter(e => e.id !== id),
+    employees: withoutTeammate(state.employees, id),
+    conversationId: id === state.conversationId ? null : state.conversationId,
+    projects: state.projects.map(p => ({ ...p, team: p.team.filter(member => member !== id) })),
   })),
   
   addProject: (project) => set((state) => ({
@@ -1428,51 +1552,88 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
   },
   
+  assignDepartment: (role, slot) => {
+    const { office } = get();
+    if (slot && !getLayoutById(office.size)?.slots.some(s => s.site && s.type === 'workstation' && s.id === slot)) return;
+    const assignments = { ...office.assignments };
+    if (slot) assignments[role] = slot;
+    else delete assignments[role];
+    set({ office: { ...office, assignments } });
+    get().saveGame();
+  },
+
+  saveFloor: (site, items, surfaces) => {
+    const {office,employees}=get();
+    const floors=officeSites(office.size);
+    if(floors.length ? !floors.some(f=>f.id===site) : site!==0) return false;
+    const floorPlans={...office.floorPlans};
+    if(items) {
+      const required=corePieces(office,employees,site);
+      if(new Set(items.map(p=>p.id)).size!==items.length ||
+        items.filter(isCore).length!==required.length ||
+        !required.every(p=>items.some(q=>q.id===p.id && q.kind===p.kind && p.w===q.w && p.d===q.d)) ||
+        inspectPlan(office.size,items).error) return false;
+      floorPlans[site]=items.map(p=>({...p}));
+    } else delete floorPlans[site];
+    const styled = !surfaces ? {} : site
+      ? {finishes:{...office.finishes,[site]:{...office.finishes?.[site],surfaces}}}
+      : {design:{...defaultDesign,...office.design,surfaces}};
+    set({office:{...office,...styled,floorPlans}});
+    get().saveGame();
+    return true;
+  },
+
+  styleOffice: (change, site) => {
+    const { office } = get();
+    if (site !== undefined) {
+      if (!officeSites(office.size).some(s => s.id === site)) return;
+      const { night, ...finish } = change;
+      const finishes = { ...office.finishes, [site]: { ...office.finishes?.[site], ...finish } };
+      const design = night === undefined ? office.design : { ...defaultDesign, ...office.design, night };
+      set({ office: { ...office, finishes, design } });
+    } else set({ office: { ...office, design: { ...defaultDesign, ...office.design, ...change } } });
+    get().saveGame();
+  },
+
+  moveEquipment: (from, to) => {
+    const { office } = get();
+    const items = office.installedUpgrades;
+    const origin = items.find(item => item.slotId === from);
+    const slots = getLayoutById(office.size)?.slots;
+    const target = slots?.find(slot => slot.id === to);
+    if (!origin || from === to || !target || target.type !== getUpgradeById(origin.upgradeId)?.slotType) return false;
+    const displaced = items.find(item => item.slotId === to);
+    if (displaced && !slots?.some(slot => slot.id === from && slot.type === target.type)) return false;
+    const installedUpgrades = items.map(item => item === origin ? { ...item, slotId: to }
+      : item === displaced ? { ...item, slotId: from } : item);
+    set({ office: { ...office, installedUpgrades } });
+    get().saveGame();
+    return true;
+  },
+
   upgradeOfficeSize: () => {
     const state = get();
-    const sizeOrder: Office['size'][] = ['hacker_den', 'small', 'medium', 'large', 'campus'];
-    const currentIndex = sizeOrder.indexOf(state.office.size);
-    
-    if (currentIndex >= sizeOrder.length - 1) {
-      alert('You already have the largest office size!');
-      return;
-    }
-    
-    const nextSize = sizeOrder[currentIndex + 1];
-    const costs: Record<Office['size'], number> = {
-      hacker_den: 0,
-      small: 10000,
-      medium: 50000,
-      large: 200000,
-      campus: 500000,
-    };
-    
-    const cost = costs[nextSize];
-    if (state.spendMoney(cost)) {
-      const newRent: Record<Office['size'], number> = {
-        hacker_den: 500,
-        small: 1500,
-        medium: 5000,
-        large: 15000,
-        campus: 50000,
-      };
-      
-      const newGridSize = officeGridSizes[nextSize];
-      set({
-        office: {
-          ...state.office,
-          size: nextSize,
-          level: state.office.level + 1,
-          rent: newRent[nextSize],
-          gridWidth: newGridSize.width,
-          gridHeight: newGridSize.height,
-        },
-      });
-    } else {
-      alert(`Not enough money! Need $${cost.toLocaleString()} to upgrade to ${nextSize} office.`);
-    }
+    const next = officeLayouts[officeLayouts.findIndex(layout => layout.id === state.office.size) + 1];
+    if (!next || state.money < next.upgradeCost) return;
+    const grid = officeGridSizes[next.id];
+    set({
+      money: state.money - next.upgradeCost,
+      office: {
+        ...state.office,
+        size: next.id,
+        floorPlans: officeSites(state.office.size).length ? state.office.floorPlans : undefined,
+        installedUpgrades: relocateOfficeUpgrades(state.office.installedUpgrades, next.id),
+        level: officeOrder.indexOf(next.id) + 1,
+        rent: next.baseRent,
+        gridWidth: grid.width,
+        gridHeight: grid.height,
+      },
+    });
+    get().saveGame();
+    triggerParticleEffect('celebration', window.innerWidth / 2, window.innerHeight / 3);
+    playSound('levelup');
   },
-  
+
   placeRoom: (typeId, gridX, gridY) => {
     const state = get();
     const roomType = getRoomTypeById(typeId);
@@ -1486,7 +1647,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     
     // Check office size requirement
     if (roomType.requirements?.officeSize) {
-      const sizeOrder: OfficeSizeType[] = ['hacker_den', 'small', 'medium', 'large', 'campus'];
+      const sizeOrder = officeOrder;
       const currentSizeIndex = sizeOrder.indexOf(state.office.size);
       const meetsSize = roomType.requirements.officeSize.some((reqSize) => {
         const reqIndex = sizeOrder.indexOf(reqSize);
@@ -1660,7 +1821,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     
     // Check office size requirement
     if (upgrade.requiresOffice) {
-      const sizeOrder: OfficeSizeId[] = ['hacker_den', 'small', 'medium', 'large', 'campus'];
+      const sizeOrder = officeOrder;
       const currentIndex = sizeOrder.indexOf(state.office.size);
       const requiredIndex = Math.min(...upgrade.requiresOffice.map(s => sizeOrder.indexOf(s)));
       if (currentIndex < requiredIndex) {
@@ -1684,6 +1845,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
     }));
     
+    get().saveGame();
+    playSound('success');
     showNotification(`${upgrade.name} installed!`, 'success');
     
     return true;
@@ -1721,6 +1884,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
     }));
     
+    get().saveGame();
+    playSound('levelup');
     showNotification(`${upgrade.name} upgraded to level ${installed.level + 1}!`, 'success');
     
     return true;
@@ -1742,6 +1907,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
     }));
     
+    get().saveGame();
     showNotification(`Upgrade removed. Refunded $${refund.toLocaleString()}`, 'info');
   },
   
@@ -1766,7 +1932,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       ? state.employees[Math.floor(Math.random() * state.employees.length)].id
       : null;
     const remainingEmployees = firedEmployeeId
-      ? state.employees.filter((employee) => employee.id !== firedEmployeeId)
+      ? withoutTeammate(state.employees, firedEmployeeId)
       : state.employees;
     const employees = choice.effects.boostMorale
       ? remainingEmployees.map((employee) => ({
@@ -1788,6 +1954,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         ...(choice.effects.unlockProject ?? []),
       ])),
       employees,
+      conversationId: firedEmployeeId === current.conversationId ? null : current.conversationId,
+      projects: firedEmployeeId
+        ? current.projects.map(p => ({ ...p, team: p.team.filter(id => id !== firedEmployeeId) }))
+        : current.projects,
       activeEvent: null,
       eventHistory: Array.from(new Set([...current.eventHistory, eventId])),
     }));
@@ -1836,7 +2006,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   trainEmployee: (employeeId, skill) => {
     const state = get();
     const employee = state.employees.find(e => e.id === employeeId);
-    if (!employee) return;
+    if (!employee || employee.career?.leaveUntil || employee.career?.request) return;
 
     const trainingCosts: Record<keyof Employee['skills'], number> = {
       development: 5000,
@@ -1858,6 +2028,8 @@ export const useGameStore = create<GameState>((set, get) => ({
               ...emp.skills,
               [skill]: Math.min(10, emp.skills[skill] + 1),
             },
+            life: remember(lifeOf(emp), state.daysPlayed, `Trained in ${skill} and earned a raise.`),
+            career: { ...emp.career, reviewed: state.daysPlayed },
             salary: Math.floor(emp.salary * 1.1), // Salary increases with training
           };
         }
@@ -1883,7 +2055,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       state.contracts.some((candidate) => candidate.status === 'active')
     ) return false;
 
-    const skills = state.employees.reduce(
+    const skills = state.employees.filter(e => !e.career?.leaveUntil).reduce(
       (totals, employee) => ({
         development: totals.development + employee.skills.development,
         research: totals.research + employee.skills.research,
@@ -1914,7 +2086,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     const legacyGain = Math.floor(
       (state.totalProjectsCompleted * 2) +
       (state.daysPlayed * 0.5) +
-      (state.totalRevenueEver / 50000)
+      (state.totalRevenueEver / 50000) +
+      founderLegacy(state.totalRevenueEver, state.funding.deals)
     );
     const newPrestige = state.prestigeLevel + 1;
     const newLegacy = state.legacyPoints + legacyGain;
@@ -1928,6 +2101,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       dailyChallenge: generateDailyChallenge(0),
       weeklyChallenge: generateWeeklyChallenge(0),
     });
+    get().saveGame();
     showNotification(`🔄 Prestige! +${legacyGain} Legacy. New run with ${Math.floor((bonusMultiplier - 1) * 100)}% cash bonus.`, 'success', 6000);
   },
   
@@ -1939,6 +2113,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       researchPoints: state.researchPoints,
       currentDate: state.currentDate.toISOString(),
       employees: state.employees,
+      departures: state.departures,
       projects: state.projects,
       researchNodes: state.researchNodes,
       office: state.office,
@@ -1954,6 +2129,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       shippedProducts: state.shippedProducts,
       contracts: state.contracts,
       fundingRound: state.fundingRound,
+      funding: state.funding,
       companyPhase: state.companyPhase,
       dailyChallenge: state.dailyChallenge,
       weeklyChallenge: state.weeklyChallenge,
@@ -1989,28 +2165,35 @@ export const useGameStore = create<GameState>((set, get) => ({
       
       const data = JSON.parse(saveData);
       const daysPlayed = data.daysPlayed ?? 0;
+      const size: OfficeSizeId = officeOrder.includes(data.office?.size) ? data.office.size : 'hacker_den';
       
       set({
         money: data.money,
         reputation: data.reputation,
         researchPoints: data.researchPoints,
         currentDate: new Date(data.currentDate),
+        conversationId: null,
         employees: data.employees ?? [],
+        departures: data.departures ?? [],
         projects: data.projects ?? [],
         researchNodes: data.researchNodes ?? initialResearchNodes,
         office: {
-          level: data.office?.level ?? 1,
-          size: data.office?.size ?? 'hacker_den',
+          level: officeOrder.indexOf(size) + 1,
+          size,
+          design: { ...defaultDesign, ...data.office?.design },
+          finishes: data.office?.finishes,
+          assignments: data.office?.assignments,
+          floorPlans: data.office?.floorPlans,
           upgrades: data.office?.upgrades ?? { computers: 0, coffeeMachines: 0, serverRacks: 0, meetingRooms: 0, napPods: 0 },
           rent: data.office?.rent ?? 500,
           // Legacy grid rooms are preserved for old saves but no longer seeded by default.
           rooms: data.office?.rooms ?? [],
-          gridWidth: data.office?.gridWidth ?? officeGridSizes[(data.office?.size ?? 'hacker_den') as OfficeSizeType].width,
-          gridHeight: data.office?.gridHeight ?? officeGridSizes[(data.office?.size ?? 'hacker_den') as OfficeSizeType].height,
+          gridWidth: data.office?.gridWidth ?? officeGridSizes[size].width,
+          gridHeight: data.office?.gridHeight ?? officeGridSizes[size].height,
           // Backward compatibility: add installedUpgrades if missing
-          installedUpgrades: data.office?.installedUpgrades ?? [
+          installedUpgrades: relocateOfficeUpgrades(data.office?.installedUpgrades ?? [
             { slotId: 'main_work', upgradeId: 'basic_desks', level: 1 },
-          ],
+          ], size),
         },
         policy: data.policy || 'balanced',
         unlockedTechnologies: data.unlockedTechnologies ?? [],
@@ -2021,6 +2204,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         shippedProducts: data.shippedProducts ?? [],
         contracts: data.contracts ?? getInitialContracts(),
         fundingRound: data.fundingRound ?? 'none',
+        funding: data.funding ?? initialFunding(),
+        meetingOpen: false,
         companyPhase: data.companyPhase ?? 'startup',
         dailyChallenge: data.dailyChallenge ?? generateDailyChallenge(daysPlayed),
         weeklyChallenge: data.weeklyChallenge ?? generateWeeklyChallenge(Math.floor(daysPlayed / 7)),
@@ -2061,17 +2246,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (!Array.isArray(data.triggeredStoryMilestones)) {
         set({
           triggeredStoryMilestones: storyMilestones
-            .filter((milestone) => {
-              const { type, value } = milestone.triggerCondition;
-              if (type === 'money') return loadedState.money >= value;
-              if (type === 'reputation') return loadedState.reputation >= value;
-              if (type === 'employees') return loadedState.employees.length >= value;
-              if (type === 'projects') return loadedState.totalProjectsCompleted >= value;
-              if (type === 'research') {
-                return loadedState.researchNodes.filter((node) => node.completed).length >= value;
-              }
-              return false;
-            })
+            .filter((milestone) => evaluateStoryTrigger(milestone, loadedState))
             .map((milestone) => milestone.id),
         });
       }
@@ -2092,7 +2267,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       currentDate: initialDate,
       gameSpeed: 1,
       isPaused: true,
+      conversationId: null,
       employees: getInitialEmployees(),
+      departures: [],
       projects: [],
       researchNodes: initialResearchNodes,
       office: {
@@ -2114,6 +2291,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       unlockedTechnologies: [],
       unlockedProjectTypes: ['chatbot-basic'],
       fundingRound: 'none',
+      funding: initialFunding(),
+      meetingOpen: false,
       companyPhase: 'startup',
       dailyChallenge: generateDailyChallenge(0),
       weeklyChallenge: generateWeeklyChallenge(0),
@@ -2139,10 +2318,25 @@ export const useGameStore = create<GameState>((set, get) => ({
       reputationHistory: [],
       competitorNews: [],
       unlockedAchievements: [],
-      triggeredStoryMilestones: [],
+      triggeredStoryMilestones: ['first-steps'], // Introduced in Headquarters.
       activeStoryMilestone: null,
       dailyLogs: [],
       monthlyReport: null,
     });
   },
 }));
+
+// React Fast Refresh can preserve the running screen while replacing this module.
+// Carry live data forward so the unload handler never saves an empty replacement
+// store over a company. Actions must always close over the new store.
+export function sessionData(state: GameState): Partial<GameState> {
+  return Object.fromEntries(Object.entries(state).filter(([, value]) => typeof value !== 'function'));
+}
+
+if (import.meta.hot) {
+  // A dependency may be re-evaluated under a React refresh boundary without a
+  // dispose callback. Read the previous store on evaluation instead.
+  const previous: typeof useGameStore | undefined = import.meta.hot.data.store;
+  if (previous) useGameStore.setState(sessionData(previous.getState()));
+  import.meta.hot.data.store = useGameStore;
+}

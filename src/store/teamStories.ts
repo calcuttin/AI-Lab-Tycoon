@@ -1,0 +1,372 @@
+import { activePlans } from "../data/walkGrid";
+import { identitySeed } from "../data/employeeIdentity";
+import type { InstalledUpgrade } from "../data/officeLayouts";
+import type { Employee, GameState, Project } from "./gameStore";
+
+export type Support = "rest" | "credit" | "introduce";
+export type Life = {
+  joined?: number;
+  energy: number;
+  launches: number;
+  bonds: Record<string, number>;
+  memories: { day: number; text: string; friendId?: string }[];
+  checkIn?: { day: number; reply: string; choice: Support; peerId?: string };
+};
+export const interval = 12;
+export const checkInWait = 14;
+export const clamp = (n: number) => Math.max(0, Math.min(100, n));
+export const firstName = (person: Employee) => person.name.split(" ")[0];
+export function lifeOf(person: Employee): Life {
+  return person.life ?? { energy: 85, launches: 0, bonds: {}, memories: [] };
+}
+
+const personalities = [
+  { name: "The tinkerer", favorite: "server", bio: "Repairs old radios on weekends. Keeps a spare cable for absolutely everything.", voice: "Give me the broken one. I want to know why it failed." },
+  { name: "The host", favorite: "coffee", bio: "Remembers everyone’s coffee order. Starts a breakfast club in every office.", voice: "I made a second pot. Who’s got five minutes?" },
+  { name: "The listener", favorite: "quiet", bio: "Sketches people on the train. Needs a quiet stretch to turn conversations into ideas.", voice: "Can I sleep on that? My best ideas arrive on the walk home." },
+  { name: "The competitor", favorite: "game", bio: "Grew up playing doubles with an older sibling. Still keeps a handwritten scorebook.", voice: "One more round. I’m trying a different serve this time." },
+  { name: "The coach", favorite: "meeting", bio: "Tutors on Saturdays. Lives for the moment a tricky concept clicks for someone.", voice: "Can you show me where you got stuck? We can work backwards." },
+  { name: "The pacer", favorite: "gym", bio: "Trains for local road races. Talks through tough problems on a long walk.", voice: "I’ve been staring at this all morning. Let’s take a lap." },
+  { name: "The night owl", favorite: "nap", bio: "Plays bass at tiny venues after work. Keeps earplugs and a sweater in the desk drawer.", voice: "I wrote the fix on a set list. Let me find it." },
+  { name: "The regular", favorite: "kitchen", bio: "Tests family recipes on willing colleagues. Labels every container except their own.", voice: "Does anyone want the last dumpling? I’m taking the container home." },
+] as const;
+
+export function personality(person: Employee) {
+  const seed = identitySeed(person.id);
+  const traits = person.traits ?? [];
+  if (traits.includes("Coffee Addict")) return personalities[1];
+  if (traits.includes("Burnout Risk")) return personalities[seed % 2 ? 6 : 2];
+  if (traits.includes("Genius")) return personalities[seed % 2 ? 0 : 4];
+  if (traits.includes("Overpromiser")) return personalities[seed % 2 ? 3 : 5];
+  return personalities[(seed >>> 13) % personalities.length];
+}
+
+const purposes = {
+  coffee_corner: "coffee", snack_bar: "kitchen", full_kitchen: "kitchen",
+  game_corner: "game", gym_corner: "gym", full_gym: "gym",
+  meditation_space: "quiet", nap_corner: "nap",
+  server_closet: "server", server_room: "server", it_closet: "server",
+  meeting_booth: "meeting", conference_room: "meeting",
+  reception_desk: "welcome", lobby: "welcome", exec_office: "review",
+  storage_closet: "stock",
+} as const;
+export type Activity = typeof purposes[keyof typeof purposes] | "pair" | "walk" | "desk";
+export type Moment = {
+  kind: Activity;
+  slotId?: string;
+  ids: string[];
+  title: string;
+  line: string;
+  answer?: string;
+};
+const scenes: Record<Exclude<Activity, "desk" | "pair">, [string, string, string?]> = {
+  coffee: ["Coffee break", "I saved you the last of the good beans.", "Then I owe you a refill."],
+  kitchen: ["Lunch together", "I brought extra. Want to share?", "I’ll get the dishes."],
+  game: ["Table tennis", "That clipped the edge. Nine all.", "Best of three?"],
+  gym: ["Treadmill break", "Half a mile and I can think again."],
+  quiet: ["A quiet minute", "I’m leaving my phone at my desk for this one."],
+  nap: ["Power nap", "Wake me in twenty. The sweater makes a decent pillow."],
+  server: ["Checking the racks", "I can hear that fan from my desk. Let’s check the temperatures."],
+  meeting: ["Design review", "Can we cut a step from the first run?", "Let’s try it without the sign-up screen."],
+  welcome: ["Front desk", "I’m getting the visitor badges ready."],
+  review: ["Planning the week", "There’s room for one more thing on the calendar. I’m leaving it empty."],
+  stock: ["Restocking", "Found the adapters. They were in the box marked ‘misc’."],
+  walk: ["Stretching their legs", "A lap around the office usually clears my head."],
+};
+const solo: Partial<Record<Activity, [string, string]>> = {
+  kitchen: ["Lunch break", "I’m getting something to eat before the next call."],
+  coffee: ["Making coffee", "I’ll put another pot on before I go."],
+  meeting: ["Taking a call", "Let me pull up the latest build."],
+};
+const exchanges = [
+  ["You caught the bug I kept missing.", "I made the same mistake last week."],
+  ["Can you try this without reading the instructions?", "Sure. I already closed them."],
+  ["I’ve got two ways to do this.", "Show me the one you’d want to maintain."],
+  ["How did you get that down to one click?", "I moved the default. Let me show you."],
+];
+const alternate: Partial<Record<Activity, [string, string]>> = {
+  coffee: ["Still taking yours black?", "You remembered. Thanks."],
+  kitchen: ["Want to split this? I packed too much again.", "Deal. I brought dessert."],
+  game: ["You’ve been practicing that serve.", "Lunch breaks finally paid off."],
+  meeting: ["What if we showed the rough draft today?", "I’ll take notes. You walk us through it."],
+};
+
+type Roster = Pick<GameState, "employees" | "projects" | "daysPlayed" | "office">;
+
+// One representative scene at a time per furnishing. The simulation and the
+// renderer use the same cast even when Headquarters isn't open.
+export function officeMoments({ employees, projects, daysPlayed, office }: Roster): Moment[] {
+  const plans = activePlans(office,employees);
+  employees = employees.filter(e => !e.career?.leaveUntil);
+  if (!employees.length) return [];
+  const round = Math.floor(daysPlayed / interval);
+  const rooms = office.installedUpgrades.flatMap((item: InstalledUpgrade) => {
+    const kind = purposes[item.upgradeId as keyof typeof purposes];
+    return kind && (kind !== "game" || employees.length > 1) ? [{ ...item, kind }] : [];
+  });
+  for(const pieces of Object.values(plans ?? {})) for(const piece of pieces) {
+    const kind=piece.kind==="private" && !piece.ownerId ? "review" : piece.kind==="kitchen" ? "kitchen" :
+      piece.kind==="lounge" ? "coffee" : piece.kind==="meeting" ? "meeting" : piece.kind==="sofa" ? "quiet" : piece.kind==="board" ? "review" : null;
+    if(kind) rooms.push({kind,slotId:piece.id,upgradeId:piece.kind,level:1});
+  }
+  const free = employees.filter(e => !e.career?.dispute);
+  const jobs = new Map(projects.flatMap(p => p.team.map(id => [id, p] as const)));
+  const moments: Moment[] = [];
+  for (const e of employees) {
+    const req = e.career?.request;
+    if (req?.kind === "conflict" && req.peerId && employees.some(p => p.id === req.peerId)) {
+      moments.push({ kind: "pair", ids: [e.id, req.peerId], title: "A difficult conversation", line: req.line, answer: req.answer });
+    }
+  }
+  // Recent introductions take priority over spontaneous interactions. Never
+  // reserve either person twice, even if several introductions overlap.
+  for (const host of employees) {
+    const invitation = host.life?.checkIn;
+    if (!invitation?.peerId || daysPlayed - invitation.day >= 7 || !free.includes(host)) continue;
+    const guest = free.find(p => p.id === invitation.peerId);
+    if (!guest) continue;
+    moments.push({ kind: "pair", ids: [host.id, guest.id], title: "Working together",
+      line: "Thanks for making time, " + firstName(guest) + ". Can I show you my draft?",
+      answer: "Of course. Let’s walk through it together." });
+    free.splice(free.indexOf(host), 1);
+    free.splice(free.indexOf(guest), 1);
+  }
+  const seats = employees.length === 2 && round % 3 === 1 ? 1 : Math.max(2, Math.ceil(employees.length / 3));
+  let away = 0;
+  // Keep some quiet desk time even in a garage with just one or two hires.
+  const deskRound = (employees.length === 1 && round % 2 === 1) ||
+    (employees.length === 2 && round % 3 === 2);
+  for (let i = 0; !deskRound && i < rooms.length && free.length && away < seats; i++) {
+    const rotation = employees.length === 1 ? Math.floor(round / 2)
+      : employees.length === 2 ? round - Math.floor(round / 3) : round;
+    const { kind, slotId, upgradeId } = rooms[(rotation + i) % rooms.length];
+    if (kind === "game" && (free.length < 2 || away + 2 > seats)) continue;
+    const pair = ["meeting", "game", "coffee", "kitchen"].includes(kind)
+      && free.length > 1 && away + 2 <= seats && (kind === "game" || employees.length > 2 || round % 3 === 0);
+    function score(e: Employee, partner?: Employee) {
+      const work = jobs.get(e.id);
+      const key = identitySeed(e.id);
+      const fit = personality(e).favorite === kind;
+      const specialist = (kind === "server" && e.role === "engineer") ||
+        (["meeting", "review", "welcome"].includes(kind) && e.role === "manager");
+      const shared = partner && work && jobs.get(partner.id) === work;
+      const familiar = partner && (e.life?.bonds[partner.id] ?? 0) >= 6;
+      // Rotate opportunities, including short breaks for people on a project.
+      const variety = identitySeed(key + "/" + slotId + "/" + round * 7919) % 97;
+      return variety + (fit ? 43 : 0) + (specialist ? 65 : 0) + (shared ? 28 : 0)
+        + (familiar ? 16 : 0) + (!work ? 16 : 0);
+    }
+    const take = (partner?: Employee) => {
+      const best = free.reduce((a, b) => score(a, partner) >= score(b, partner) ? a : b);
+      free.splice(free.indexOf(best), 1);
+      return best;
+    };
+    const lead = take();
+    const other = pair ? take(lead) : undefined;
+    const [title, line, answer] = scenes[kind];
+    const close = other && (lead.life?.bonds[other.id] ?? 0) >= 20;
+    const dialogue = other && (round + i) % 2 ? alternate[kind] : undefined;
+    const reunion = close && kind === "coffee" ? [
+      "Same order as usual, " + firstName(other) + "?",
+      "You know me too well. I’ll get tomorrow’s.",
+    ] : undefined;
+    const alone = upgradeId==="private" ? ["Focus session","I finally have the quiet I need to finish this."]
+      : !other && (upgradeId==="lounge" ? ["Taking a breather","Five minutes on this couch and I’ll be ready to get back to it."] : solo[kind]);
+    const ids = other ? [lead.id, other.id] : [lead.id];
+    moments.push({ kind, slotId, ids, title: alone ? alone[0] : upgradeId==="lounge" ? "Catching up in the break room" : title,
+      line: alone ? alone[1] : reunion?.[0] ?? dialogue?.[0] ?? line, answer: other ? reunion?.[1] ?? dialogue?.[1] ?? answer : undefined });
+    away += ids.length;
+  }
+  if (free.length > 1 && (!rooms.length || !deskRound) && round % 3 !== 1 && (moments.length === 0 || round % 2 === 0)) {
+    const a = free[round % free.length];
+    const b = free.find(e => e !== a && jobs.get(a.id) && jobs.get(e.id) === jobs.get(a.id))
+      ?? free[(free.indexOf(a) + 1) % free.length];
+    const project = jobs.get(a.id);
+    const [line, answer] = exchanges[(round + identitySeed(a.id)) % exchanges.length];
+    moments.push({ kind: "pair", ids: [a.id, b.id],
+      title: project ? "Comparing notes on " + project.name : "Comparing notes", line, answer });
+    free.splice(free.indexOf(a), 1);
+    free.splice(free.indexOf(b), 1);
+  }
+  if (office.size !== "hacker_den" && employees.length >= 4) {
+    const walkers = free.filter(e => !jobs.has(e.id)).slice(0, Math.min(2, Math.floor(employees.length / 4)));
+    for (const e of walkers) moments.push({ kind: "walk", ids: [e.id], title: scenes.walk[0], line: scenes.walk[1] });
+  }
+  if (!moments.length) {
+    const e = employees[round % employees.length];
+    const job = jobs.get(e.id);
+    moments.push({ kind: "desk", ids: [e.id], title: job ? "Building " + job.name : "At their desk", line: personality(e).voice });
+  }
+  return moments;
+}
+
+export function remember(life: Life, day: number, text: string, friendId?: string) {
+  return { ...life, memories: [{ day, text, friendId }, ...life.memories].slice(0, 8) };
+}
+
+export function onboard(person: Employee, day: number): Employee {
+  return { ...person, life: remember({ ...lifeOf(person), joined: day }, day, "Joined the team as " +
+    (["engineer", "intern"].includes(person.role) ? "an " : "a ") + person.role + ".") };
+}
+
+export function developTeam(state: Roster & Pick<GameState, "policy">, staff: Employee[], completed: Project[]): Employee[] {
+  const moments = officeMoments(state);
+  const day = state.daysPlayed + 1;
+  const cast = new Map(moments.flatMap(m => m.ids.map(id => [id, m] as const)));
+  const index = new Map(staff.map(e => [e.id, e]));
+  return staff.map(e => {
+    const old = lifeOf(e);
+    if (e.career?.leaveUntil) return { ...e, morale: clamp(e.morale + 1), life: { ...old, energy: clamp(old.energy + 10) } };
+    const scene = cast.get(e.id);
+    const project = state.projects.find(p => p.team.includes(e.id));
+    const launch = completed.find(p => p.team.includes(e.id));
+    const recovery = scene && ["nap", "quiet", "gym", "coffee", "kitchen", "game", "walk"].includes(scene.kind);
+    const strain = state.policy === "crunch" ? 2.4 : state.policy === "wellness" ? 0.25 : 0.85;
+    const supported = old.checkIn?.choice === "rest" && day - old.checkIn.day <= 7;
+    const energy = clamp(old.energy + (project ? -strain * (e.traits?.includes("Burnout Risk") ? 1.25 : 1) : 2.1)
+      + (recovery ? 1.1 : 0) + (supported ? 2 : 0));
+    let life = { ...old, energy, bonds: { ...old.bonds } };
+    const partner = scene?.ids.find(id => id !== e.id);
+    const coworkers = new Set(project?.team);
+    if (partner) coworkers.add(partner);
+    const morale = e.morale - (e.career?.dispute ? 0.5 : 0) - (energy < 25 && project ? 0.35 : 0);
+    let newTie = 0;
+    for (const id of coworkers) {
+      const other = index.get(id);
+      if (!other || id === e.id || other.career?.leaveUntil || id === e.career?.dispute) continue;
+      const score = old.bonds[id] ?? 0;
+      const bond = Math.min(100, score + (id === partner ? 0.75 : 0) + (project?.team.includes(id) ? 0.25 : 0) + (launch?.team.includes(id) ? 3 : 0));
+      life.bonds[id] = bond;
+      if (score < 6 && bond >= 6 && newTie < 1) {
+        life = remember(life, day, "Found a rhythm working with " + other.name + ".");
+        newTie = 1;
+      } else if (score < 20 && bond >= 20 && newTie < 2) {
+        life = remember(life, day, "Became friends with " + other.name + ".", other.id);
+        newTie = 2;
+      }
+    }
+    if (scene?.slotId && day % interval === 0) {
+      const withWho = partner ? " with " + index.get(partner)?.name : "";
+      const text = scene.title + withWho + ".";
+      if (!life.memories.some(m => m.text === text)) life = remember(life, day, text);
+    }
+    if (old.checkIn?.choice === "rest" && day - old.checkIn.day === 7) {
+      life = remember(life, day, "Kept my evenings free this week. " + offHours(e));
+    }
+    if (launch) {
+      const colleagues = launch.team.filter(id => id !== e.id).map(id => index.get(id)?.name).filter(Boolean);
+      const partnerNames = colleagues.length > 2 ? colleagues.length + " teammates" : colleagues.join(" and ");
+      life = remember({ ...life, launches: old.launches + 1 }, day, "Shipped " + launch.name +
+        (partnerNames ? " with " + partnerNames + "." : " solo."));
+    }
+    return { ...e, life, morale: clamp(morale + newTie) };
+  });
+}
+
+export function pairingAvailable(team: Employee[], day: number) {
+  const taken = new Set<string>();
+  for (const person of team) {
+    const invite = person.life?.checkIn;
+    if (invite?.peerId && day - invite.day < 7) {
+      taken.add(person.id);
+      taken.add(invite.peerId);
+    }
+  }
+  return team.filter(e => !taken.has(e.id) && !e.career?.leaveUntil && !e.career?.dispute && e.career?.request?.kind !== "notice");
+}
+
+export function supportTeam(team: Employee[], id: string, choice: Support, day: number, peerId?: string) {
+  const person = team.find(e => e.id === id);
+  if (!person || person.career?.leaveUntil || person.career?.request?.kind === "notice" || day - (person.life?.checkIn?.day ?? -Infinity) < checkInWait) return;
+  const peer = choice === "introduce" ? team.find(e => e.id === peerId && e !== person) : undefined;
+  if (choice === "introduce") {
+    const free = pairingAvailable(team, day);
+    if (!peer || !free.includes(person) || !free.includes(peer)) return;
+  }
+  const tired = lifeOf(person).energy < 45;
+  const reply = choice === "rest" ? (tired ? "Thank you. I’ve been running on fumes." : "I can finally make dinner with my family this week.")
+    : peer ? "I’ll grab " + firstName(peer) + " after lunch. We should compare notes."
+    : lifeOf(person).launches ? "Hearing you mention my part in the launch meant a lot." : "I wasn’t sure anyone had noticed. Thanks for saying that.";
+  return team.map(e => {
+    if (e !== person && e !== peer) return e;
+    const other = e === person ? peer : person;
+    let life = lifeOf(e);
+    if (other) life = { ...life, bonds: { ...life.bonds, [other.id]: clamp((life.bonds[other.id] ?? 0) + 4) } };
+    if (e === person) life = { ...life, checkIn: { day, choice, reply, peerId: peer?.id } };
+    const text = other ? "Paired up with " + other.name + " at your suggestion."
+      : choice === "rest" ? "You protected my evenings for a week." : "You called out my work in front of the team.";
+    const morale = choice === "credit" ? 5 : choice === "rest" ? (tired ? 4 : 1) : 2;
+    const career = { ...e.career, strain: clamp((e.career?.strain ?? 0) - 16) };
+    return { ...e, career, morale: clamp(e.morale + morale), life: remember(life, day, text) };
+  });
+}
+
+export function withoutTeammate(team: Employee[], id: string) {
+  return team.filter(e => e.id !== id).map(e => {
+    if (e.career?.dispute === id) e = { ...e, career: { ...e.career, dispute: undefined, request: undefined } };
+    if (!e.life || (!(id in e.life.bonds) && e.life.checkIn?.peerId !== id)) return e;
+    const bonds = { ...e.life.bonds };
+    delete bonds[id];
+    const checkIn = e.life.checkIn?.peerId === id
+      ? { ...e.life.checkIn, peerId: undefined, reply: "I’m glad we had a chance to work together." } : e.life.checkIn;
+    return { ...e, life: { ...e.life, bonds, checkIn } };
+  });
+}
+
+export function thought(e: Employee, day: number, projects: Project[]) {
+  const life = lifeOf(e);
+  if (e.career?.request) return e.career.request.line;
+  if (e.career?.dispute) return "We need to sit down and talk about our handoffs.";
+  if (e.career?.response?.day === day) return e.career.response.text;
+  const recent = life.memories[0];
+  if (recent && day - recent.day < 5 && recent.text.includes(" resigned.")) return recent.text;
+  if (e.career?.leaveUntil) return "I’m on paid leave until day " + (e.career.leaveUntil + 1) + ".";
+  if (e.career?.response && day - e.career.response.day < 4) return e.career.response.text;
+  if (life.checkIn && day - life.checkIn.day <= 2) return life.checkIn.reply;
+  if (life.checkIn?.choice === "rest" && day - life.checkIn.day >= 7 && day - life.checkIn.day <= 10)
+    return offHours(e) + " I’m glad we made space for that.";
+  if (life.energy < 35) return "I’m rereading the same line. I could use a few evenings off.";
+  if (e.morale < 45) return "I’m having a hard time seeing where I fit here.";
+  const job = projects.find(p => p.team.includes(e.id));
+  if (job && job.progress >= job.maxProgress * 0.8) return "We’re close on " + job.name + ". Can we keep the scope small?";
+  const latest = life.memories[0];
+  if (latest && day - latest.day < 6 && latest.text.startsWith("Shipped ")) return "I keep refreshing the reviews. Has anyone tried it yet?";
+  if (!job && !life.launches && life.joined !== undefined && day - life.joined > 5) return "I’d love to get my name on a release. Is there a project I can help with?";
+  const favorite = teammatesInMind(e);
+  if (favorite && day % 24 >= 12) return favorite;
+  return personality(e).voice;
+}
+
+function teammatesInMind(e: Employee) {
+  const life = lifeOf(e);
+  const memory = life.memories.find(m => m.friendId && life.bonds[m.friendId] >= 20);
+  return memory ? "I’m glad I got to know " + memory.text.slice("Became friends with ".length) +
+    " It’s easier to ask for help now." : null;
+}
+
+function offHours(e: Employee) {
+  return {
+    coffee: "I had time to roast that new batch of beans.",
+    server: "I got the old radio working again.",
+    game: "I finally played a match with my sibling.",
+    gym: "I got three good runs in.",
+    quiet: "I filled another page of my sketchbook.",
+    meeting: "I caught up on lesson plans for Saturday.",
+    nap: "I made it to rehearsal on time.",
+    kitchen: "I tried my grandmother’s soup recipe.",
+  }[personality(e).favorite];
+}
+
+export function personalGoal(e: Employee, staff: Employee[]) {
+  const life = lifeOf(e);
+  if (life.energy < 35) return "Recover some energy. A lighter workload or protected evenings would help.";
+  if (!life.launches) return "Get my name on a release.";
+  if (staff.length < 2) return "Have someone to trade ideas with.";
+  const closest = staff.filter(p => p.id !== e.id).sort((a,b) => (life.bonds[b.id] ?? 0) - (life.bonds[a.id] ?? 0))[0];
+  if ((life.bonds[closest.id] ?? 0) < 6) return "Find a colleague I can turn to when I get stuck.";
+  if ((life.bonds[closest.id] ?? 0) < 20) return "Get to know " + firstName(closest) + " better.";
+  const skill = ({ engineer: "development", researcher: "research", designer: "creativity",
+    manager: "management", intern: "development" } as const)[e.role];
+  if (e.skills[skill] < 7) return "Train in " + skill + " until I reach level 7.";
+  return "Get to " + (Math.floor(life.launches / 5) * 5 + 5) + " launches with this team.";
+}
