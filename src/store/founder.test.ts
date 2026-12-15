@@ -96,10 +96,9 @@ it('uses school credentials early and records startup work and the extra point i
 });
 
 it('keeps the founder optional on old saves, safely accepts edits and locks the original background', () => {
-  game().saveGame();
-  const saved = JSON.parse(localStorage.getItem('aiLabTycoonSave')!);
-  delete saved.founder;
-  localStorage.setItem('aiLabTycoonSave', JSON.stringify(saved));
+  localStorage.setItem('aiLabTycoonSave', JSON.stringify({
+    currentDate: '2025-01-02', companyName: 'Pocket Hours', money: 100000, reputation: 0, researchPoints: 0,
+  }));
   expect(game().loadGame()).toBe(true);
   expect(game().founder).toBeNull();
   game().saveFounder(profile('academic'));

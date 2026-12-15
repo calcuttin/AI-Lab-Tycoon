@@ -116,10 +116,11 @@ it('rejects unaffordable incidents, invalid saved IDs and stale decision records
   expect(pickRandomEvent(null, [], [event('server-crash')], {
     ...state(), researchNodes: [{ completed: true }, { completed: true }],
   }, () => 0).event).toBeNull();
-  state().saveGame();
-  const save = JSON.parse(localStorage.getItem('aiLabTycoonSave')!);
-  localStorage.setItem('aiLabTycoonSave', JSON.stringify({ ...save, activeEventId: 'removed', eventLog: [null,
-    { day: 9999, eventId: 'curbside-beta', choiceId: 'bins' }, { day: 0, eventId: 'removed' }] }));
+  localStorage.setItem('aiLabTycoonSave', JSON.stringify({
+    currentDate: '2025-01-02', money: 0, reputation: 0, researchPoints: 0, daysPlayed: 0,
+    activeEventId: 'removed',
+    eventLog: [null, { day: 9999, eventId: 'curbside-beta', choiceId: 'bins' }, { day: 0, eventId: 'removed' }],
+  }));
   expect(state().loadGame()).toBe(true);
   expect(state().eventLog).toEqual([]);
   expect(state().activeEvent).toBeNull();

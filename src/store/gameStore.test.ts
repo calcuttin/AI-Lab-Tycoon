@@ -55,13 +55,13 @@ describe('gameStore', () => {
 
   it('opens legacy saves without carrying over a different company’s name', () => {
     const game = useGameStore.getState;
-    game().saveGame();
-    const legacy = JSON.parse(localStorage.getItem('aiLabTycoonSave')!);
-    delete legacy.companyName;
-    localStorage.setItem('aiLabTycoonSave', JSON.stringify(legacy));
+    localStorage.setItem('aiLabTycoonSave', JSON.stringify({
+      currentDate: '2025-01-02', money: 75000, reputation: 0, researchPoints: 0,
+    }));
     game().initializeGame('Another startup');
     expect(game().loadGame()).toBe(true);
     expect(game().companyName).toBe('AI Lab');
+    expect(game().money).toBe(75000);
   });
 
   it('saves and loads core state', () => {
@@ -497,15 +497,10 @@ describe('gameStore', () => {
   });
 
   it('silently backfills progress when loading a legacy save', () => {
-    useGameStore.setState({ money: 500_000, reputation: 50 });
-    useGameStore.getState().saveGame();
-    const legacySave = JSON.parse(localStorage.getItem('aiLabTycoonSave')!);
-    delete legacySave.unlockedAchievements;
-    delete legacySave.triggeredStoryMilestones;
-    legacySave.version = '1.0';
-    localStorage.setItem('aiLabTycoonSave', JSON.stringify(legacySave));
-
-    useGameStore.getState().loadGame();
+    localStorage.setItem('aiLabTycoonSave', JSON.stringify({
+      version: '1.0', currentDate: '2025-01-02', money: 500_000, reputation: 50, researchPoints: 0,
+    }));
+    expect(useGameStore.getState().loadGame()).toBe(true);
     const state = useGameStore.getState();
 
     expect(state.money).toBe(500_000);
