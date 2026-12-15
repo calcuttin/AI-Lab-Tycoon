@@ -4,6 +4,7 @@ import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import EventModal from './EventModal';
 import { eventArtwork } from '../data/eventArtwork';
 import { gameEvents } from '../data/events';
+import { defaultFounder } from '../data/founder';
 import { useGameStore } from '../store/gameStore';
 
 let host: HTMLDivElement, root: Root;
@@ -14,6 +15,23 @@ beforeEach(() => {
   host=document.createElement('div'); document.body.appendChild(host); root=createRoot(host);
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); });
+
+it('shows the matching background response and never traps a player behind an unavailable option', () => {
+  const event = gameEvents.find(e => e.id === 'garage-sale')!;
+  const exclusive = event.choices.filter(c => c.origin === 'maker');
+  useGameStore.getState().triggerEvent({ ...event, choices: exclusive });
+  expect(useGameStore.getState().activeEvent).toBeNull();
+  act(() => {
+    useGameStore.setState({ activeEvent: event });
+    root.render(<EventModal />);
+  });
+  expect(host.textContent).not.toContain(exclusive[0].label);
+  act(() => useGameStore.getState().saveFounder(defaultFounder));
+  expect(host.querySelector('.specialty-label')?.textContent).toContain('Self-taught builder');
+  act(() => host.querySelector<HTMLButtonElement>('.specialty-label')!.closest('button')!.click());
+  expect(useGameStore.getState().eventLog[0].choiceId).toBe(exclusive[0].id);
+  expect(host.querySelector('dialog')).toBeNull();
+});
 
 it('shows a photograph for photographed events and recovers if it fails', () => {
   const event = gameEvents.find((item) => item.id === 'garage-mural')!;
@@ -45,4 +63,21 @@ it('stocks the hacker hostel with PG-13 and R incidents', () => {
   const early = { money: 20000, reputation: 20, employees: [1, 2, 3], projects: [], researchNodes: [{ completed: true }], office: { size: 'hacker_den' }, totalProjectsCompleted: 0, eventHistory: [] };
   expect(gameEvents.find((event) => event.id === 'hostel-rager')!.triggerCondition!(early)).toBe(true);
   expect(gameEvents.find((event) => event.id === 'hostel-rager')!.triggerCondition!({ ...early, office: { size: 'campus' } })).toBe(false);
+});
+
+it('names the tenant across the lobby and disables unaffordable decisions without trapping the player', () => {
+  const office = { ...useGameStore.getState().office, size: 'half' as const };
+  const event = gameEvents.find(e => e.id === 'demo-glass')!;
+  act(() => {
+    useGameStore.setState({ companyName: 'Nexus Intelligence', office, money: 20, activeEvent: event });
+    root.render(<EventModal />);
+  });
+  expect(host.textContent).toContain('West Wing');
+  expect(host.textContent).toContain('Collective Labs');
+  expect(host.textContent).toContain('Insufficient cash');
+  const buttons = host.querySelectorAll('button');
+  expect(buttons[1].disabled).toBe(true);
+  act(() => buttons[0].click());
+  expect(useGameStore.getState().reputation).toBe(4);
+  expect(host.querySelector('dialog')).toBeNull();
 });

@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 
 const paths = {
+  neighborhood: "M2 10l6-5 6 5m-10-1v11h8V9m-5 11v-6h2v6m5-13 2-2 6 5m-6 10h4V9",
   valley: "M2 21h20M4 21V10h5v11m0-13V4l6-2v19m0-12h5v12M12 7v1m0 3v1m0 3v1",
   star: "m12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z",
   office: "M3 21V5l9-3 9 3v16M8 21v-5h8v5M7 7h2m6 0h2M7 11h2m6 0h2M2 21h20",
@@ -18,6 +19,9 @@ const paths = {
   plus: "M12 5v14M5 12h14",
   close: "m6 6 12 12M6 18 18 6",
   play: "m8 4 12 8-12 8z",
+  music: "M9 18V5l12-3v13M9 9l12-3M9 18a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0M21 15a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0",
+  previous: "M5 5v14M19 5 8 12l11 7z",
+  next: "M19 5v14M5 5l11 7-11 7z",
   pause: "M8 4v16M16 4v16",
   save: "M5 3h12l4 4v14H3V3h2m2 0v6h10V3M7 21v-8h10v8",
   volume: "m11 4-6 5H2v6h3l6 5zM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14",

@@ -1,7 +1,8 @@
 @import "tailwindcss";
 
 :root {
-  --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: var(--font-ui);
+  --font-ui: "DM Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-pixel: var(--font-ui);
   --font-intro: var(--font-ui);
   --color-bg-dark: #171b1a;
@@ -13,10 +14,10 @@
   --color-warning: #d9b778;
   --color-danger: #e49a8e;
   --color-text: #edf0e8;
-  --color-text-muted: #9fa99f;
+  --color-text-muted: #afbab2;
   --line: #333a34;
   --panel: #202523;
-  --muted: #9fa99f;
+  --muted: #afbab2;
   --accent: #c5df91;
   color: var(--color-text);
   background: var(--color-bg-dark);
@@ -94,6 +95,11 @@ button svg {
   top: 0;
 }
 .brand {
+  background: transparent;
+  border: 0;
+  text-align: left;
+  color: inherit;
+  width: 100%;
   height: 77px;
   display: flex;
   align-items: center;
@@ -103,6 +109,16 @@ button svg {
   letter-spacing: 0.1em;
   line-height: 1.15;
   font-weight: 750;
+}
+.brand:hover { color: var(--accent); }
+.brand-mark { flex-shrink: 0; }
+.brand > div, .workspace-label > div { min-width: 0; overflow-wrap: anywhere; }
+.brand bdi {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  letter-spacing: -.025em;
 }
 .brand > div > span {
   display: block;
@@ -884,6 +900,45 @@ button svg {
   color: #e4ebdb;
   box-shadow: 0 30px 100px #0009;
 }
+.ui-modal:has(.company-form) { width: min(456px, calc(100vw - 32px)); }
+.headquarters :is(.eyebrow, .section-title h2, .journey-next span),
+.ui-modal-heading h2, .move-film__ribbon span { overflow-wrap: anywhere; }
+.company-form label {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 600;
+  font-size: 13px;
+}
+.company-form label span { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.company-form input {
+  margin: 8px 0;
+  width: 100%;
+  padding: 11px 12px;
+  background: #141c17;
+  color: #f4faee;
+  border: 1px solid #516149;
+  border-radius: 7px;
+  font-size: 16px;
+}
+.company-form .company-warning { color: #ffc0a7; }
+.company-sign {
+  display: grid;
+  place-items: center;
+  min-height: 106px;
+  background: linear-gradient(155deg, #19554c, #0d3431);
+  color: #fffad9;
+  border: 2px solid #83b6a3;
+  outline: 4px solid #0d3431;
+  box-shadow: 0 8px 12px #0004;
+  padding: 14px;
+  text-align: center;
+  font: 750 27px/1.1 var(--font-ui), sans-serif;
+  letter-spacing: -.02em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  margin: 3px 3px 24px;
+}
+.company-sign bdi { min-width: 0; max-width: 100%; }
 .ui-modal::backdrop {
   background: #0c130ddb;
   backdrop-filter: blur(7px);
@@ -2338,3 +2393,16 @@ button svg {
 .character-portrait--cast { display:block; width:100%; height:auto; aspect-ratio:1; border:0; border-radius:0; }
 .staff-study-card p { margin:0; padding:14px 18px; color:var(--muted); font-size:13px; }
 @media(max-width:500px) { .character-portrait--employee { width:72px; height:72px; } }
+
+.scene-controls .wall-mode {white-space:nowrap;font-size:11px;}
+.scene-controls .wall-mode[aria-pressed="true"] {background:#305843;color:#f2f9ed;}
+
+body { font-optical-sizing:auto; }
+h1,h2,h3,.page-heading { text-wrap:balance; }
+.metric,.tour-stop,.scene-live,.office-channels { font-variant-numeric:tabular-nums; }
+.office-channels { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
+.office-channels button { font-size:13px; font-weight:650; padding:8px 12px; color:#edf1e8; background:#29312d; border:1px solid #455148; border-radius:8px; }
+.office-channels span { font-weight:500; color:#b6c6b8; margin-left:6px; }
+.office-channels button:is(:hover,[aria-pressed=true]) { color:var(--accent); border-color:#93bb74; }
+.scene-bottom > span,.scene-live,.tour-stop,.office-name,.office-travel,.scene-controls .wall-mode {font-size:12px;letter-spacing:.01em;}
+.moment-copy,.moment-action,.office-travel select,.office-designer button {font-size:13px;line-height:1.45;}

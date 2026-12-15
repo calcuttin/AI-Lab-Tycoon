@@ -1,16 +1,31 @@
+import type { Workspace } from "../data/workspace";
+import { officeDisplays, type BoardProject, type DisplayKind } from "./officeDisplays";
+import { foothills } from "./landscaping";
+import { leasePlans } from "../data/walkGrid";
+import { founderId } from "../data/contributors";
+import type { ModelPortrait } from "../data/founderLooks";
+import { fifthFloor } from "../data/fifthFloor";
+import { fifthFloorNeighbors, officePodium } from "./fifthFloor";
+import { commercialBlock, neighborhood } from "./neighborhood";
+import { officeWalls } from "./officeWalls";
+import { textured } from "./surfaceMaps";
+import { officeCamera } from "./officeCamera";
+import { officeLighting } from "./officeLighting";
+import { dressDesk, cubicle, hallways, interiorCeiling } from "./workspaces";
 import { finishes } from "./finishes";
-import { angle, deskGrid, equipmentFit, localPoint, type Piece, type FloorPlans } from "../data/floorPlan";
+import { installEquipment } from "./installedEquipment";
+import { angle, equipmentFit, furnishingBay, localPoint, type Piece, type FloorPlans } from "../data/floorPlan";
 import { buildCustomFloor } from "./customFloor";
 import { siteOrigin, storey, transitNetwork } from "./transit";
 import { departments, officeSites, seatPlan, type Assignments, type Site } from "../data/officeSites";
 import { defaultDesign } from "../data/officeStyles";
-import { officeWidths, floorMap } from "./architecture";
-import { batchOffice, deskZones, personalDesk } from "./teamLife";
-import { stageTeam, type Seat } from "./routines";
+import { campusTrim, officeWidths, floorMaterial } from "./architecture";
+import { batchOffice, personalDesk } from "./teamLife";
+import { stageTeam, type Seat, type JourneyStatus } from "./routines";
 import type { Demeanor } from "./employeeActing";
 import type { Moment } from "../store/teamStories";
 import { officeTours } from "./officeTours";
-import { buildGarage, doorAssembly, garageWidth, garageFloor, garageDesks, deskLamp } from "./garage";
+import { buildGarage, doorAssembly, doorX, garageWidth, garageFloor, deskLamp } from "./garage";
 import { buildOfficeDetails, stageVacantArea } from "./officeEvolution";
 import { officeStyles, accents, type OfficeDesign } from "../data/officeStyles";
 import * as THREE from "three";
@@ -24,6 +39,9 @@ import {
 } from "../data/officeLayouts";
 
 export interface OfficeSceneData {
+  companyName?: string;
+  // Preview routines use the same paused, visibility-aware time as the actors.
+  onOfficeSecond?: (second:number) => void;
   size: OfficeSizeId;
   design?: OfficeDesign;
   floorPlans?: FloorPlans;
@@ -31,32 +49,41 @@ export interface OfficeSceneData {
   assignments?: Assignments;
   site?: Site;
   upgrades: InstalledUpgrade[];
-  employees: { id: string; role?: keyof Assignments; name?: string; portrait?: number; away?: boolean; working: boolean }[];
+  employees: { id: string; role?: keyof Assignments; name?: string; portrait?: ModelPortrait; portraitId?:string; workspace?:Workspace; away?: boolean; working: boolean }[];
   night: boolean;
   launches: number;
   wins: number;
   rounds: number;
   stake: number;
 }
-export type JourneyStatus = {id:string; phase:string; to:string; host?: string};
+export type { JourneyStatus } from "./routines";
 export interface OfficeSceneController {
+  projects:(items:BoardProject[])=>void;
+  display:(kind:DisplayKind)=>void;
   viewSite: (site: number) => void;
   visit: (id:string,site:number) => void;
   setSimulation: (paused: boolean, speed: number) => void;
   select: (slotId: string | null) => void;
   zoom: (direction: number) => void;
+  setWalls: (opaque:boolean) => void;
   setDoorOpen: (open: boolean) => void;
   focus: (index: number) => void;
   follow: (id: string | null) => void;
   routine: (moments: Moment[]) => void;
   expressions: (entries: [string, Demeanor][]) => void;
-  showUpgrade: (slotId: string) => void;
+  showUpgrade: (slotId: string, hold?: boolean) => void;
   reveal: () => void;
+  neighborhood: () => void;
   reset: () => void;
   dispose: () => void;
 }
 export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOpen:boolean,interactive:boolean,editSite?:number) {
   const editing=editSite!==undefined;
+  const custom=data.floorPlans;
+  const floorPlans=editing && custom ? custom : leasePlans({
+    size:data.size, installedUpgrades:data.upgrades, assignments:data.assignments,
+  },data.employees,custom);
+  data={...data,floorPlans};
   const renderer = new THREE.WebGLRenderer({
     antialias: true,
     alpha: false,
@@ -66,21 +93,22 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = data.night ? 1.05 : 1.08;
+  renderer.toneMappingExposure = data.night ? 1.13 : .94;
   renderer.domElement.setAttribute(
     "aria-label",
-    (data.size === "hacker_den" ? "Startup garage with a rolling door, workbench and borrowed desks." : "Interactive 3D office.") +
+    (data.size === "hacker_den" ? "Startup garage with a rolling door, workbench and borrowed desks." : data.size==="half" ? "Floor five with your west wing, a shared lift lobby and the neighboring east wing." : "Interactive 3D office.") +
     " Drag to orbit, scroll to zoom. " + (interactive ? "Select a teammate to check in or an area to furnish." : ""),
   );
   renderer.domElement.setAttribute("role", "img");
   host.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
   const garage = data.size === "hacker_den";
-  const sky = officeSites(data.size).length ? data.night ? "#172139" : "#a1c8df" : garage ? (data.night ? "#0c1830" : "#99ac8a") : (data.night ? "#26323a" : "#c6cdc0");
+  const residential=garage||data.size==="house";
+  const sky = residential ? (data.night ? "#111e35" : "#b1cbd3") : officeSites(data.size).length ? data.night ? "#172139" : "#a1c8df" : (data.night ? "#26323a" : "#c6cdc0");
   scene.background = new THREE.Color(sky);
   // At a narrow aspect ratio the camera can see past the edge of the lawn.
-  if (garage) scene.fog = new THREE.Fog(sky, 34, 72);
-  const assets = new OfficeObjects();
+  if (residential) scene.fog = new THREE.Fog(sky, 43, 80);
+  const assets = new OfficeObjects(data.companyName);
   const palette=finishes(assets);
   const models = new Map<string,{node:THREE.Group;paint:ReturnType<typeof palette.piece>}>();
   function register(p:Piece,node:THREE.Group) {
@@ -94,78 +122,54 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
   scene.add(room);
   const width = officeWidths[data.size];
   const sites = officeSites(data.size);
-  if (!garage && !sites.length) scene.fog = new THREE.Fog(sky, width * 2.64, width * 4.45);
+  if (!residential && !sites.length) scene.fog = new THREE.Fog(sky, width * 2.64, width * 4.45);
   const depth = width * 0.72;
   if (sites.length) scene.fog = new THREE.Fog(sky, 135, 205);
   const theme = officeStyles[data.size];
   const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 210);
-  const targetX = data.size === "small" ? 1.07 : 0;
+  const shared=data.size==="half"&&!editing;
+  if(shared)scene.fog=new THREE.Fog(sky,65,102);
+  const targetX = shared?fifthFloor.center:data.size === "small" ? 1.07 : 0;
   const targetHeight = { hacker_den: 0.94, house: .86, small: 0.95, half: -.4, medium: 1.1, large: 1, building: 1, campus: 1 }[data.size];
-  const defaultPosition = garage ? new THREE.Vector3(
-    width * 0.81, width * 0.87, width * 1.43,
-  ) : new THREE.Vector3(
-    width * 0.73, width * 0.85, width * 1.42,
-  );
+  const overview = (garage ? new THREE.Vector3(.81,.87,1.43)
+    : data.size==="medium" ? new THREE.Vector3(.40,1.30,1.05)
+    : new THREE.Vector3(.73,.85,1.42)).multiplyScalar(width);
+  const defaultPosition = overview.clone();
+  if(shared)defaultPosition.set(targetX+3,width*1.74,width*2.35);
   camera.position.copy(defaultPosition);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(targetX, targetHeight, 0);
   controls.enableDamping = true;
   controls.dampingFactor = 0.07;
   controls.minDistance = garage ? width * 0.65 : 5;
-  controls.maxDistance = sites.length ? 165 : width * 2.65;
+  controls.maxDistance = sites.length ? 165 : shared ? 98 : residential ? 55 : width * 2.65;
   controls.minPolarAngle = 0.35;
   controls.maxPolarAngle = Math.PI * (sites.length ? .499 : 0.43);
   controls.minAzimuthAngle = -0.2;
   controls.maxAzimuthAngle = Math.PI * 0.55;
   controls.enablePan = false;
   controls.update();
-  const ambient = new THREE.HemisphereLight(
-    data.night ? "#93bfdc" : "#e8efed",
-    "#716f58",
-    data.night ? 1.0 : 1.85,
-  );
-  scene.add(ambient);
-  const sun = new THREE.DirectionalLight(
-    data.night ? "#a6c9ec" : "#fff1d5",
-    data.night ? 1.1 : 3.15,
-  );
-  if (garage) sun.position.set(6, 10, 5);
-  else sun.position.set(width * 0.6, width * 1.2, width * 0.38);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, {
-    left: -width,
-    right: width,
-    top: width,
-    bottom: -width,
-    near: 0.5,
-    far: sites.length ? 130 : 70,
-  });
-  sun.shadow.normalBias = 0.035;
-  sun.shadow.bias = -0.00015;
-  sun.shadow.radius = 3;
-  scene.add(sun);
-  const warm = new THREE.PointLight(
-    "#ffd49c",
-    data.night ? (garage ? 18 : 45) : 9,
-    width * 1.3,
-    2,
-  );
-  if (garage) warm.position.set(-0.9, 3.45, 0.25);
-  else warm.position.set(1, 4, -2);
-  scene.add(warm);
-  assets.box(
+  const lighting=officeLighting(renderer,scene,assets,data.size,width,data.night);
+  const ground=assets.box(
     scene,
     0,
-    data.size === "large" ? -8.3 : data.size === "half" ? -2.8 : -0.47,
+    data.size === "large" ? -8.3 : data.size === "half" ? fifthFloor.street-.29 : -0.47,
     0,
     400,
     0.1,
     400,
     data.night ? (garage ? "#32445a" : "#182531") : theme.ground,
   );
+  ground.material=textured(assets,"grass",data.night?"#385354":garage?"#688253":"#849957",74,74);
+  ground.receiveShadow=true;
+  ground.castShadow=false;
+  if(sites.length)foothills(assets,scene,ground.position.y+.05,data.night);
+  if(data.size==="half")officePodium(assets,scene,data.night);
+  const bayX=garage?doorX:-width/2+2.75;
+  if(residential)neighborhood(assets,scene,depth,bayX,data.night);
+  else commercialBlock(assets,scene,data.size,depth,ground.position.y+.05,data.night);
   const bay = garage ? buildGarage(assets, room, data) : data.size === "house"
-    ? doorAssembly(assets, assets.group(room, -width / 2 + 2.75 - 1.36, -depth / 2 + garageWidth * .36), data.night)
+    ? doorAssembly(assets, assets.group(room, bayX - doorX, -depth / 2 + garageWidth * .36), data.night)
     : null;
   bay?.setLift(initiallyOpen ? 1 : 0);
   const floors = sites.filter(s=>!editing || s.id===editSite).map(site => {
@@ -175,23 +179,31 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
     if(!editing)level.position.copy(siteOrigin(site,data.size==="campus",width));
     return {root,room:level,site};
   });
+  const walls:ReturnType<typeof officeWalls>[]=[];
   let paintShell:ReturnType<typeof palette.shell> | undefined;
   function buildLevel(room:THREE.Group, data:OfficeSceneData) {
     const trim = accents[data.design?.accent ?? "Original"] || theme.trim;
     assets.box(room, 0, -0.23, 0, width + 0.3, 0.46, depth + 0.3, "#52635c");
-    const concrete = garage && (!data.design || data.design.floor === "Original")
-      ? assets.texture(1024, 768, garageFloor) : floorMap(assets, data.size, data.design?.floor);
-    concrete.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const surface=floorMaterial(assets,data.size,data.design?.floor);
+    if(garage && (!data.design||data.design.floor==="Original")){
+      const aggregate=surface.map as THREE.DataTexture;
+      surface.map=assets.texture(1024,768,c=>garageFloor(c,aggregate));
+      surface.bumpMap!.repeat.set(2,1.5);
+      surface.color.set("#ffffff");
+    }
+    surface.map!.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
     const floor = assets.mesh(
       room,
       new THREE.PlaneGeometry(width, depth),
-      new THREE.MeshStandardMaterial({ map: concrete, roughness: 0.96 }),
+      surface,
       0,
       0.035,
       0,
     );
     floor.rotation.x = -Math.PI / 2;
     buildOfficeDetails(assets, room, width, depth, data);
+    hallways(assets,room,data.size,trim);
+    walls.push(officeWalls(assets,room,data,width,depth,editing));
     if (data.design?.greenery) {
       for (const side of [-1, 1]) {
         const edge = assets.group(room, side * (width / 2 - .58), depth / 2 - .48);
@@ -206,7 +218,7 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
     if (data.design && data.design.accent !== "Original") {
       assets.box(room, 0, -.18, depth / 2 + .19, width + .3, .38, .07, trim);
       assets.box(room, width / 2 + .19, -.18, 0, .07, .38, depth + .3, trim);
-      assets.box(room, 0, .097, depth / 2 - .45, width - .36, .018, .64, trim);
+      if(!data.site)assets.box(room, 0, .097, depth / 2 - .45, width - .36, .018, .64, trim);
     }
     if (data.site) {
       if (!data.design || data.design.accent==="Original") assets.box(room,0,-.19,depth/2+.18,width+.3,.35,.07,trim);
@@ -224,250 +236,117 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
   const markers = new Map<string, THREE.Mesh>();
   const areas = getFurnishingAreas(data.size, data.upgrades);
   const workSlots = areas.filter((s) => s.type === "workstation");
-  const zones = sites.length ? seatPlan(data.employees,workSlots,data.assignments) : deskZones(data.employees, workSlots.length);
+  const zones = seatPlan(data.employees,workSlots,data.assignments);
   const seats = new Map<string, Seat>();
   const stations = new Map<string, THREE.Group>();
   const privateDesks=new Map<string,ReturnType<OfficeObjects["desk"]>>();
-  const gates=editing ? [] : Object.entries(data.floorPlans ?? {}).map(([key,items])=>{
+  const gates=Object.entries(floorPlans).map(([key,items])=>{
     const level=floors.find(f=>f.site.id===Number(key))?.room??room;
-    const animate=buildCustomFloor(assets,level,data.size,items,stations,privateDesks);
+    const animate=buildCustomFloor(assets,level,data.size,items,stations,privateDesks,editing);
+    if(editing) return animate;
     for(const child of level.children) {
       const piece=child.userData.pieceId && items.find(p=>p.id===child.userData.pieceId);
-      if(piece && child instanceof THREE.Group)register(piece,child);
+      if(piece && !piece.suite && child instanceof THREE.Group) {
+        register(piece,child);
+        if(piece.starterFor) {
+          child.userData.slotId=piece.starterFor;
+          clickable.push(child);
+        }
+      }
     }
     return animate;
   });
   for (const slot of areas) {
     if(editing && (slot.site??0)!==editSite)continue;
-    const x = ((slot.x + slot.width / 2) / 100 - 0.5) * (width - 1.4);
-    const z = ((slot.y + slot.height / 2) / 100 - 0.5) * (depth - 1.4);
+    const {x,z,spanX,spanZ,turn} = furnishingBay(data.size,slot);
     const installed = data.upgrades.find((u) => u.slotId === slot.id);
     const upgrade = installed && getUpgradeById(installed.upgradeId);
-    const parent = floors.find(f=>f.site.id === slot.site)?.room ?? floors[0]?.room ?? room;
-    const trim = accents[(slot.site && data.finishes?.[slot.site]?.accent) || data.design?.accent || "Original"] || theme.trim;
-    const plan=data.floorPlans?.[slot.site??0];
+    const floor = floors.find(f=>f.site.id === slot.site) ?? floors[0];
+    const parent = floor?.room ?? room;
+    const design = {...data.design,...(slot.site ? data.finishes?.[slot.site] : undefined)};
+    const original = data.size==="campus" ? campusTrim[floor?.site.wing ?? 0] : theme.trim;
+    const trim = design.surfaces?.trim?.color || accents[design.accent ?? "Original"] || original;
+    const plan=floorPlans[slot.site??0];
     const piece=plan?.find(p=>p.id===slot.id);
-    if(plan && slot.type!=="workstation" && !piece) continue;
-    const zone = assets.group(parent, piece?.x??x, piece?.z??z);
+    const starter=plan?.find(p=>p.starterFor===slot.id);
+    if(slot.type!=="workstation" && !piece && (editing || !starter && custom?.[slot.site??0])) continue;
+    const zone = assets.group(parent, piece?.x??starter?.x??x, piece?.z??starter?.z??z);
     zone.userData.slotId = slot.id;
     clickable.push(zone);
-    const marker = assets.box(
-      zone,
-      0,
-      0.055,
-      0,
-      piece ? (piece.turn%2?piece.d:piece.w) : Math.max(1.5, (slot.width / 100) * (width - 2)),
-      0.018,
-      piece ? (piece.turn%2?piece.w:piece.d) : Math.max(1.1, (slot.height / 100) * (depth - 2)),
-      "#93a28b",
-    );
-    marker.material = new THREE.MeshStandardMaterial({
-      color: "#93a28b",
-      transparent: true,
-      opacity: 0.15,
-      depthWrite: false,
-    });
-    marker.receiveShadow = true;
+    // Keep the entire bay clickable, including empty floor. The highlight
+    // only appears on interaction and never casts a rectangular shadow.
+    const marker = assets.mesh(zone, new THREE.PlaneGeometry(
+      piece ? (piece.turn%2 ? piece.d : piece.w) : spanX,
+      piece ? (piece.turn%2 ? piece.w : piece.d) : spanZ,
+    ), new THREE.MeshBasicMaterial({color:"#fff2af",transparent:true,opacity:0,depthWrite:false}),0,.054,0);
+    marker.rotation.x = -Math.PI/2;
+    marker.castShadow = marker.receiveShadow = false;
+    marker.material.visible = false;
     markers.set(slot.id, marker);
     if(plan && slot.type==="workstation") marker.visible=false;
-    if ((!plan || piece) && installed && (!garage || data.design && data.design.accent !== 'Original')) {
-      const span = piece ? (piece.turn%2 ? piece.d : piece.w) : (slot.width / 100) * (width - 2);
-      const length = piece ? (piece.turn%2 ? piece.w : piece.d) : (slot.height / 100) * (depth - 2);
-      const accent = ["#b38650", "#61cec5", "#f7ca55"][installed.level - 1] ?? "#f7ca55";
-      assets.box(zone, 0, 0.043, 0, span, 0.012, length, trim);
-      for (const side of [-1, 1]) {
-        assets.box(zone, 0, 0.052, side * (length / 2 - 0.085), span - 0.13, 0.009, 0.055, accent);
-        assets.box(zone, side * (span / 2 - 0.085), 0.052, 0, 0.055, 0.009, length - 0.13, accent);
-      }
-      const edge = length / 2;
-      for (let i = 0; i < installed.level; i++) {
-        const x = (i - (installed.level - 1) / 2) * 0.27;
-        assets.box(zone, x, 0.09, edge, 0.19, 0.045, 0.19, "#ffc658").rotation.y = Math.PI / 4;
-      }
-    }
     if (slot.type === "workstation") {
       const members = zones[workSlots.indexOf(slot)];
-      if (slot.site && !plan) {
+      if (slot.site && !editing) {
         const labels = Object.entries(data.assignments ?? {}).filter(([,id])=>id===slot.id)
           .map(([role])=>departments[role as keyof Assignments]);
         const title = labels.length ? labels.join(" / ") : slot.name;
-        const badge = assets.sign(zone,title.toUpperCase(), members.length + " DESKS ASSIGNED", 3.3,1.17,0,.096,2.4,true);
+        const badge = assets.sign(zone,title.toUpperCase(), members.length + " DESKS ASSIGNED", 2.28,.64,0,.057,spanZ/2+.37,true);
         badge.rotation.x = -Math.PI/2;
       }
-      const tables = garage ? garageDesks(members.length) : null;
-      const count = tables?.count ?? Math.max(2, members.length);
-      const {cols,rows,scale}=deskGrid(slot,count,width,garage);
-      const cluster = assets.group(zone, 0, garage ? -0.44 : -0.33);
-      cluster.scale.setScalar(scale);
-      for (let i = 0; i < count; i++) {
-        const desk = assets.desk(
-          cluster,
-          ((i % cols) - (cols - 1) / 2) * 1.95,
-          (Math.floor(i / cols) - (rows - 1) / 2) * 2.15,
-          i,
-          !!upgrade && upgrade.id !== "basic_desks",
-          upgrade?.id === "standing_desks",
-        );
-        const seat=plan?.find(p=>p.id===slot.id+"/"+i);
-        if(seat) {
-          const center=localPoint(seat,0,-.35*scale);
-          desk.group.position.set((center.x-x)/scale,0,(center.z-z-cluster.position.z)/scale);
-          desk.group.rotation.y=angle(seat);
-          if(installed) {
-            assets.box(desk.group,0,.047,.35,1.84,.014,1.9,trim);
-            for(let j=0;j<installed.level;j++) assets.box(desk.group,-.74+j*.18,.063,1.17,.105,.015,.105,"#ffd47c").rotation.y=Math.PI/4;
-          }
+      const assigned=plan.filter(p=>p.kind==="desk" && p.id.startsWith(slot.id+"/"));
+      for (const seat of assigned) {
+        const i=Number(seat.id.slice(slot.id.length+1));
+        const scale=seat.scale??1;
+        const center=localPoint(seat,0,-.35*scale);
+        const desk=assets.desk(zone,center.x-x,center.z-z,i,
+          !!upgrade && upgrade.id !== "basic_desks",upgrade?.id === "standing_desks");
+        desk.group.scale.setScalar(scale);
+        desk.group.rotation.y=angle(seat);
+        if(seat.cubicle && upgrade?.id!=="pod_workstations") cubicle(assets,desk.group,trim);
+        const shadow = assets.group(desk.group,0,0);
+        shadow.position.y = .041/scale;
+        assets.contact(shadow,0,.21,2.21,1.87);
+        dressDesk(assets,desk.group,upgrade?.id??"basic_desks",i,installed?.level??1,garage||data.size==="house");
+        if (installed && installed.level >= 3 && desk.standing) {
+          assets.box(desk.group,.485,.33,-.02,.275,.62,.55,trim).userData.part="base";
+          for (const h of [.2,.47]) assets.box(desk.group,.485,h,.264,.15,.022,.035,"#4b504e");
         }
-        if (garage && upgrade?.id === "basic_desks") {
-          if (!seat) desk.group.rotation.y = i % 2 ? -0.07 : 0.06;
-          if (i === 0) deskLamp(assets, desk.group, data.night);
-        }
-        if (upgrade?.id === "pod_workstations") {
-          assets.box(desk.group, 0, 0.8, -0.5, 1.84, 1.55, 0.09, "#305464");
-          for (const side of [-1, 1])
-            assets.box(desk.group, side * 0.88, 0.8, 0.28, 0.07, 1.52, 1.52, "#528889");
+        if ((garage || data.size==="house") && (!upgrade || upgrade.id==="basic_desks")) {
+          if (i === 0 && (!installed || installed.level===1)) deskLamp(assets, desk.group, data.night);
         }
         const employee = members[i];
         const officeDesk=employee && privateDesks.get(employee.id);
         const home=officeDesk??desk;
-        if (employee && (!garage||officeDesk))
-          personalDesk(assets,home.group,employee,home.standing,!!officeDesk || !!upgrade && upgrade.id !== "basic_desks");
-        if (installed && installed.level > 1 && !garage) {
-          const armature = assets.group(desk.group, -0.09, -0.13);
-          armature.position.y = desk.standing ? 0.3 : 0;
-          deskLamp(assets, armature, false);
+        if (installed && installed.level > 1) {
+          // Clip a light bar above the displays instead of passing an
+          // articulated lamp through the left panel.
+          const h=desk.standing ? 1.16 : .86;
+          assets.box(desk.group,-.35,h+.775,-.18,.054,.082,.086,"#262826");
+          assets.box(desk.group,-.35,h+.823,-.121,.602,.031,.083,"#262826");
+          assets.box(desk.group,-.35,h+.804,-.105,.558,.011,.046,trim).material=assets.glow("#fff0be");
         }
+        if(employee)personalDesk(assets,home.group,employee,home.standing,!!officeDesk || !!upgrade && upgrade.id!=="basic_desks",!!officeDesk);
         if(seat)register(seat,desk.group);
         if (employee && !employee.away) seats.set(employee.id, { portrait: employee.portrait, desk: home.group, chair: home.chair, standing: home.standing, working: employee.working });
       }
     } else if (upgrade) {
-      // Keep upgrades and their occupants proportionate in narrow slots.
-      const spanX = slot.width * (width - 1.4) / 100;
-      const spanZ = slot.height * (depth - 1.4) / 100;
-      const game = upgrade.id === "game_corner";
-      const rack = ["server_closet", "server_room", "it_closet", "storage_closet"].includes(upgrade.id);
-      const equipment = assets.group(zone, 0, 0);
-      const fit=equipmentFit(upgrade.id,spanX,spanZ);
-      const footprintX=fit.w;
-      equipment.rotation.y=piece ? angle(piece) : -fit.turn*Math.PI/2;
-      equipment.scale.setScalar(fit.scale);
-      stations.set(slot.id, equipment);
-      // Fit the equipment to the room with matching skirting and task lights.
-      if (rack || (upgrade.slotType === "amenity" && !game)) {
-        const back = rack ? -.54 : -.59;
-        assets.box(equipment, 0, 1.05, back, footprintX, 2.06, .08, trim);
-        assets.box(equipment, 0, 2.12, back+.13, footprintX, .075, .42, trim);
-        assets.box(equipment, 0, 2.07, back+.26, footprintX-.17, .035, .07, "#fff4ce").material = assets.glow("#fff4ce");
-      }
-      switch (upgrade.id) {
-        case "server_closet":
-        case "server_room":
-        case "it_closet":
-          {
-            const twin = upgrade.id === "server_room" || (installed?.level ?? 1) > 1;
-            assets.server(equipment, twin ? -.43 : 0, 0, twin ? 2 : 1);
-            if (upgrade.id === "it_closet" && !twin) {
-              for (let i=0; i<4; i++)
-                assets.box(equipment, -.51, .38+i*.29, -.1, .19, .17, .49, "#c79861");
-            }
-          }
-          break;
-        case "coffee_corner":
-        case "snack_bar":
-        case "full_kitchen":
-          assets.coffee(equipment, 0, 0, upgrade.id === "full_kitchen");
-          if (upgrade.id === "snack_bar") {
-            for (let j=0;j<5;j++) {
-              assets.box(equipment,.18+j*.13,1.1,-.21,.11,.27,.18,["#ec7d44","#fac355","#60b99b"][j%3]);
-              assets.cylinder(equipment,.48+j*.085,1.06,.22,.036,.036,.18,"#bf4241");
-            }
-          }
-          if (installed && installed.level > 1) {
-            for (const x of [-0.8, 0.8])
-              assets.box(equipment, x, 1.44, -0.34, 0.06, 1.08, 0.06, "#81472d");
-            assets.box(equipment, 0, 1.89, -0.21, 1.76, 0.08, 0.4, "#edac60");
-            for (let j = 0; j < 5; j++)
-              assets.cylinder(equipment, j * 0.32 - 0.64, 2.07, -0.2, 0.1, 0.12, 0.28,
-                ["#e0a949", "#91aba2", "#ec7157"][j % 3]);
-          }
-          break;
-        case "meeting_booth":
-        case "conference_room":
-          assets.meeting(equipment, 0, 0);
-          if (upgrade.id === "conference_room") {
-            assets.box(equipment, 0, 1.58, -1.29, 2.42, 1.41, 0.08, "#253448");
-            assets.sign(equipment, "QUARTERLY", "BOARD MEETING", 2.26, 1.26, 0, 1.58, -1.23, true);
-          }
-          break;
-        case "exec_office":
-          assets.desk(equipment, 0, -0.27, 0, true);
-          assets.plant(equipment, 1.21, -0.4);
-          break;
-        case "lobby":
-        case "reception_desk":
-          assets.box(equipment, 0, 0.57, -0.13, 2.42, 1.08, 0.93, "#254e50");
-          assets.box(equipment, 0, 1.14, -0.13, 2.56, 0.09, 1.04, "#f2b555");
-          assets.sign(equipment, "AI LAB", "RECEPTION", 1.61, 0.78, 0, 0.6, 0.35, true);
-          assets.monitor(equipment, -0.51, 1.18, -0.23, 0);
-          assets.mug(equipment, 0.61, 1.18, 0);
-          break;
-        case "storage_closet":
-          assets.storage(equipment, 0, 0);
-          break;
-        case "gym_corner":
-        case "full_gym": {
-          assets.box(equipment, 0, 0.12, 0, 0.85, 0.16, 1.75, "#414b50");
-          for (const a of [-0.4, 0.4])
-            assets.box(
-              equipment,
-              a,
-              0.8,
-              -0.65,
-              0.05,
-              1.5,
-              0.05,
-              "#687570",
-              0.4,
-              0.7,
-            );
-          assets.box(equipment, 0, 1.45, -0.65, 0.95, 0.1, 0.4, "#333e40");
-          if (upgrade.id === "full_gym") {
-            for (const x of [.64,1.04]) assets.box(equipment,x,.55,0,.05,1.06,1.37,trim);
-            for (let j=0;j<4;j++) {
-              assets.cylinder(equipment,.84,.84,j*.32-.48,.048,.048,.56, "#9fa5a6").rotation.z=Math.PI/2;
-              for(const x of [.61,1.07])assets.cylinder(equipment,x,.84,j*.32-.48,.13,.13,.11,"#324049").rotation.z=Math.PI/2;
-            }
-          }
-          break;
-        }
-        case "meditation_space":
-          assets.plant(equipment, -0.7, -0.4);
-          assets.cylinder(equipment, 0.3, 0.1, 0.2, 0.45, 0.45, 0.15, "#9fa58c");
-          break;
-        case "game_corner": {
-          equipment.userData.tableTennis = true;
-          for (const x of [-0.64,0.64]) for (const z of [-0.42,0.42])
-            assets.box(equipment,x,0.46,z,0.07,0.82,0.07,"#2d4943");
-          assets.box(equipment, 0, 0.88, 0, 1.85, 0.025, 1.13, "#507b71");
-          assets.box(equipment, 0, 0.98, 0, 0.015, 0.18, 1.1, "#d8ddd3");
-          break;
-        }
-        default:
-          assets.sofa(equipment, 0, 0, trim);
-          assets.box(equipment, 0, .96, -.64, 2.4, 1.9, .12, trim);
-          for (let i=0; i<8; i++) assets.box(equipment,i*.29-1,1.41,-.56,.18,.78,.06,"#a77856");
-          assets.box(equipment, 0, 1.92, -.23, 2.41, .11, .96, trim);
+      const fit = equipmentFit(upgrade.id,spanX,spanZ,turn,piece);
+      const equipment = assets.group(zone,0,0,piece ? angle(piece) : -fit.turn*Math.PI/2);
+      equipment.scale.setScalar(piece?.scale ?? fit.scale);
+      stations.set(slot.id,equipment);
+      equipment.userData.enclosed=piece?.suite;
+      installEquipment(assets,equipment,data.size,upgrade.id,installed.level,trim,data.night,fit.w);
+      if(piece?.suite){
+        const shell=stations.get("shell/"+piece.id)!;
+        zone.attach(shell);
       }
       if(piece)register(piece,zone);
-    } else {
-      const offset = data.size !== "hacker_den" && stageVacantArea(assets, zone, slot, width, depth);
-      const pin = assets.group(zone, offset ? offset.x : 0, offset ? offset.z : 0);
-      assets.cylinder(pin, 0, 0.1, 0, 0.33, 0.33, 0.042, "#23423d");
-      assets.box(pin, 0, 0.13, 0, 0.43, 0.025, 0.088, "#f4ffb9");
-      assets.box(pin, 0, 0.13, 0, 0.088, 0.025, 0.43, "#f4ffb9");
+    } else if (!garage && !starter) {
+      stageVacantArea(assets,zone,slot,data.size);
     }
   }
-  return {renderer,scene,camera,controls,assets,room,floors,sites,garage,width,depth,sun,warm,markers,stations,seats,gates,clickable,bay,defaultPosition,targetX,targetHeight,palette,models,paintShell};
+  const view=officeCamera(renderer,scene,camera);
+  return {renderer,view,scene,walls,camera,controls,assets,room,floors,sites,garage,width,depth,lighting,markers,stations,seats,gates,clickable,bay,defaultPosition,overview,targetX,targetHeight,palette,models,paintShell};
 }
 
 export function createOfficeScene(
@@ -480,7 +359,7 @@ export function createOfficeScene(
   onTravel?: (ids: string[]) => void,
   onJourneys?: (entries:JourneyStatus[]) => void,
 ): OfficeSceneController {
-  const {renderer,scene,camera,controls,assets,room,floors,sites,garage,width,depth,sun,warm,markers,stations,seats,gates,clickable,bay,defaultPosition,targetX,targetHeight,palette}=buildOffice(host,data,initiallyOpen,!!onTalk);
+  const {renderer,view,scene,walls,camera,controls,assets,room,floors,sites,garage,width,depth,lighting,markers,stations,seats,gates,clickable,bay,defaultPosition,overview,targetX,targetHeight,palette}=buildOffice(host,data,initiallyOpen,!!onTalk);
   let doorTarget = initiallyOpen ? 1 : 0;
   let doorLift = doorTarget;
   if (bay) {
@@ -488,6 +367,8 @@ export function createOfficeScene(
     clickable.push(bay.door);
   }
   const transit = floors.length ? transitNetwork(assets, room, floors, width,depth) : undefined;
+  let enclosed=false;
+  const neighbors=data.size==="half"?fifthFloorNeighbors(assets,scene,data.night):undefined;
   const team = stageTeam(assets, room, width, depth, seats, stations, transit);
   const people=Array.from(team.actors.values(),actor=>actor.group);
   if (onTalk) for (const { group } of team.actors.values()) clickable.push(group);
@@ -510,8 +391,13 @@ export function createOfficeScene(
   }
   let traveling: string | undefined;
   let journeyKey = "";
+  let trackedTrip:JourneyStatus|undefined;
+  const displays=officeDisplays(assets,data,floors.length?floors.map(f=>f.room):[room],width);
   const batches = floors.map(f => batchOffice(f.root));
+  let wallsBatched=false;
   const syncBatches = garage || transit ? undefined : batchOffice(room);
+  const ceiling = garage ? undefined : interiorCeiling(assets,data.size,data.night);
+  if(ceiling)scene.add(ceiling);
   const raycaster = new THREE.Raycaster();
   raycaster.layers.enable(1);
   const pointer = new THREE.Vector2();
@@ -524,11 +410,12 @@ export function createOfficeScene(
       (-(event.clientY - rect.top) / rect.height) * 2 + 1,
     );
     raycaster.setFromCamera(pointer, camera);
-    const hits = raycaster.intersectObjects(clickable.filter(node => {
+    const hits = raycaster.intersectObjects((enclosed ? [...clickable,...walls.map(w=>w.shell)] : clickable).filter(node => {
       for (let part:THREE.Object3D|null=node; part; part=part.parent) if (!part.visible) return false;
       return true;
     }), true);
     for (const hit of hits) {
+      if(hit.object.userData.exterior)return;
       let object: THREE.Object3D | null = hit.object;
       while (object && object.visible) {
         if (object.userData.employeeId || object.userData.slotId) return object.userData;
@@ -547,13 +434,25 @@ export function createOfficeScene(
       else if (hit?.slotId) onSelect?.(hit.slotId);
     }
   };
+  let selectedBay: string | null = null;
+  let hoveredBay: string | undefined;
+  function highlight(id?:string) {
+    hoveredBay=id;
+    markers.forEach((mesh,slotId)=>{
+      const material=mesh.material as THREE.MeshBasicMaterial;
+      material.opacity = selectedBay===slotId ? .14 : id===slotId ? .08 : 0;
+      material.visible = material.opacity>0;
+    });
+    needsRender=true;
+  }
   const pointerMove = (e: PointerEvent) => {
     const hit = pick(e);
     hovered = hit?.employeeId;
+    if(hoveredBay!==hit?.slotId) highlight(hit?.slotId);
     positionTag();
     renderer.domElement.style.cursor = hit ? "pointer" : "grab";
   };
-  const leave = () => { hovered = undefined; positionTag(); };
+  const leave = () => { hovered = undefined; highlight(); positionTag(); };
   renderer.domElement.addEventListener("pointerleave", leave);
   renderer.domElement.addEventListener("pointerdown", pointerDown);
   renderer.domElement.addEventListener("pointerup", pointerUp);
@@ -578,6 +477,7 @@ export function createOfficeScene(
       Math.PI;
     camera.updateProjectionMatrix();
   };
+  assets.onTextureReady=()=>{needsRender=true;};
   const observer = new ResizeObserver(resize);
   observer.observe(host);
   resize();
@@ -595,8 +495,20 @@ export function createOfficeScene(
   let flight: ((now: number) => void) | undefined;
   let following: string | null = null;
   let initialized = false;
+  let lastSecond = 0;
+  let deskTime = 0;
+  // The opening garage is paused until the first Play. Let the solo founder
+  // type and look around without advancing the calendar or moving anyone.
+  const opening = garage && !data.launches && data.employees.length===1 && data.employees[0].id===founderId;
   controls.addEventListener("start", () => { flight = undefined; autoAngle = false; });
-  function fly(position = defaultPosition, target = new THREE.Vector3(targetX, targetHeight, 0)) {
+  function orbitLimits(unrestricted: boolean) {
+    controls.minAzimuthAngle = unrestricted ? -Infinity : -.2;
+    controls.maxAzimuthAngle = unrestricted ? Infinity : Math.PI*.55;
+  }
+  function fly(position = defaultPosition, target = new THREE.Vector3(targetX, targetHeight, 0), hold=false, hallway=false) {
+    controls.maxPolarAngle = Math.PI * (sites.length || hallway ? .499 : .43);
+    // Moving to a face or a room entrance can cross the cutaway camera limits.
+    orbitLimits(true);
     const from = camera.position.clone();
     const look = controls.target.clone();
     let start: number | undefined;
@@ -606,7 +518,10 @@ export function createOfficeScene(
       camera.position.lerpVectors(from, position, progress);
       controls.target.lerpVectors(look, target, progress);
       needsRender = true;
-      if (progress === 1) flight = undefined;
+      if (progress === 1) {
+        flight = undefined;
+        orbitLimits(hold || enclosed || following===founderId || (!!following && !!transit) || position.x < target.x);
+      }
     };
   }
   let selectedSite = sites[0]?.id;
@@ -620,11 +535,73 @@ export function createOfficeScene(
     const height = Math.max(...sites.map(s=>s.level))*storey + 4;
     const campus = data.size==="campus";
     const center = new THREE.Vector3(0,height/2,campus ? 4 : 0);
-    const offset = campus ? new THREE.Vector3(6,28,72) : new THREE.Vector3(10,7,Math.max(38,height*1.73));
+    const halfView=Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*camera.aspect;
+    const distance=Math.max(72,(1.5*width+7)/halfView+depth*.65);
+    const offset = campus ? new THREE.Vector3(6,28,distance) : new THREE.Vector3(10,7,Math.max(38,height*1.73));
     fly(center.clone().add(offset),center);
+  }
+  // When an enclosed office is viewed at desk height, move the eye inside
+  // its perimeter and recover the remaining framing distance vertically.
+  function inside(eye:THREE.Vector3,target:THREE.Vector3,origin:THREE.Vector3){
+    const reach=eye.distanceTo(target);
+    if(Math.abs(target.x-origin.x)>=width/2 || Math.abs(target.z-origin.z)>=depth/2)return eye;
+    eye.x=THREE.MathUtils.clamp(eye.x,origin.x-width/2+.38,origin.x+width/2-.38);
+    eye.z=THREE.MathUtils.clamp(eye.z,origin.z-depth/2+.38,origin.z+depth/2-.38);
+    eye.y=target.y+Math.sqrt(Math.max(0,reach**2-(eye.x-target.x)**2-(eye.z-target.z)**2));
+    return eye;
   }
   function followOffset(group:THREE.Group) {
     const scale = group.scale.y;
+    const id=group.userData.employeeId;
+    const visit=team.visits.get(id);
+    if(trackedTrip && trackedTrip.id===id){
+      const {phase,riders}=trackedTrip;
+      const z=group.position.z-depth/2;
+      if(phase==="Riding shuttle" || phase==="Boarding shuttle" || phase==="Leaving shuttle"){
+        // Close in as we pass the roadside trees so trunks never cross the passenger.
+        const distance=Math.abs(group.position.x-Math.round(group.position.x/(width+6))*(width+6));
+        const curb=THREE.MathUtils.smoothstep(distance,2.37,4.3);
+        return new THREE.Vector3(.32,.18,-5.38+3.13*curb);
+      }
+      if(phase==="Waiting for shuttle" || phase==="Crossing plaza" && trackedTrip.shuttle && z>6.1)
+        return new THREE.Vector3(-1.43,1.68,-3.53);
+      if(phase==="Bench break" || phase==="Lunch outside")return new THREE.Vector3(1.29,1.35,-3.69);
+      if(phase==="Walking together")return new THREE.Vector3(3.6,2.38,2.4);
+      if(phase==="Crossing plaza" && z>6.1)return new THREE.Vector3(-3.35,4.86,1.73);
+      if(phase==="In meeting")return new THREE.Vector3(1.58,4.84,3.48);
+      if(phase==="Crossing plaza"){
+        // Stay between the walkers and the nearest edge of the tree canopy.
+        const offset=new THREE.Vector3(.12,1.04,4.82);
+        offset.lerp(new THREE.Vector3(4.36,2.14,2.59),THREE.MathUtils.smoothstep(z,1.84,4.4));
+        offset.z=Math.min(offset.z,8.58-z);
+        return offset;
+      }
+      if(phase==="Boarding" || phase==="Riding lift" || phase==="Exiting lift")
+        return new THREE.Vector3(.09,.46,5.36);
+      // Frame the landing from inside the lobby while its doors are shut.
+      if(phase==="Waiting for lift" || phase==="Walking" && z>-2.34)
+        return new THREE.Vector3(2.85,3.38,-3.45);
+      if(riders)return new THREE.Vector3(1.9,4.42,3.76);
+    }
+    if(visit?.host && !team.trips.has(id) && transit?.at(group.position).site.id===visit.site){
+      // Keep the lens on the desk side of the hall lintel during a review.
+      const host=team.actors.get(visit.host)!.group.position;
+      return new THREE.Vector3(host.x-group.position.x,1.47,Math.min(3.25,Math.max(1.9,.46-group.position.z)));
+    }
+    if(group.userData.employeeId===founderId && !team.trips.has(founderId) && !team.visits.has(founderId)){
+      // Look across the keyboard toward the face, even at a rotated private desk.
+      const delta=new THREE.Vector3(1.44,.63,.82).applyQuaternion(group.quaternion).multiplyScalar(scale);
+      const origin=transit?.at(group.position).room.position??room.position;
+      return inside(group.position.clone().add(delta),group.position,origin).sub(group.position);
+    }
+    if(enclosed){
+      const origin=transit?.at(group.position).room.position??room.position;
+      const p=group.position;
+      if(!transit || p.z<depth/2-1.6){
+        const delta=new THREE.Vector3(p.x>origin.x?-1.77:1.77,.77,-.92).multiplyScalar(scale);
+        return inside(p.clone().add(delta),p,origin).sub(p);
+      }
+    }
     if (!transit) return new THREE.Vector3(1.94,1.02,2.62).multiplyScalar(scale);
     const offset = new THREE.Vector3(1.7,2.2,3.65).multiplyScalar(scale);
     // Look straight through the glass between the two uprights, then turn
@@ -641,7 +618,7 @@ export function createOfficeScene(
     for (const {group} of team.actors.values()) {
       group.visible = group===tracked || group.position.y < limit;
       // A colleague passing close to the lens shouldn't cover the subject.
-      if (point && group!==tracked && group.visible) {
+      if (point && group!==tracked && group.visible && !trackedTrip?.riders?.includes(group.userData.employeeId)) {
         const eye = group.position.clone().add(new THREE.Vector3(0,1,0));
         const line = new THREE.Line3(camera.position,point.clone().add(new THREE.Vector3(0,1,0)));
         const t = line.closestPointToPointParameter(eye,true);
@@ -649,11 +626,10 @@ export function createOfficeScene(
       }
     }
     for (const cars of transit.banks) for(const {group} of cars) group.visible = group.position.y < limit || !!point && Math.abs(point.y-group.position.y)<.3;
-    const origin = point ?? active()?.room.position ?? new THREE.Vector3();
-    sun.target.position.copy(origin);
-    sun.target.updateMatrixWorld();
-    sun.position.set(width*.6,width*1.2,width*.38).add(origin);
-    warm.position.set(1,4,-2).add(origin);
+    // Keep the patches of sun stationary while a colleague walks.
+    const current=point ? transit.at(point) : floors.find(f=>f.site.level===level && f.site.wing===active()?.site.wing) ?? active();
+    if(point && point.z>depth/2+2.24)lighting.focus(point,true);
+    else lighting.focus(current?.room.position ?? new THREE.Vector3(),!current);
   }
   renderer.setAnimationLoop((now: number) => {
     if (now - last < 1000 / 30) return;
@@ -669,9 +645,17 @@ export function createOfficeScene(
       needsRender = true;
     }
     const animating = !paused && !reducedMotion.matches;
-    if (!needsRender && !animating) return;
+    const atDesk = opening && paused && !reducedMotion.matches && !team.trips.size && time===0;
+    if (!needsRender && !animating && !atDesk) return;
     if (animating) time += delta * Math.sqrt(speed);
-    team.tick(time);
+    if (data.onOfficeSecond && Math.floor(time)!==lastSecond) {
+      lastSecond=Math.floor(time);
+      data.onOfficeSecond(lastSecond);
+    }
+    if (atDesk) deskTime += delta;
+    team.tick(time,deskTime);
+    neighbors?.tick(time,people);
+    if(enclosed)for(const wall of walls)wall.approach(people);
     for(const animate of gates) animate(people,animating ? delta*Math.sqrt(speed) : 0);
     const enRoute = [...team.trips.keys()];
     if (enRoute.join(",") !== traveling) {
@@ -680,18 +664,37 @@ export function createOfficeScene(
     }
     const tracked = following && team.actors.get(following);
     if (transit) {
-      const entries: JourneyStatus[] = [];
-      for (const [id,trip] of team.trips) if (trip.journey) entries.push({id,
-        phase:trip.journey.sample(time).phase, to:trip.journey.target.code, host:team.visits.get(id)?.host});
-      for (const [id,visit] of team.visits) if (!entries.some(e=>e.id===id))
-        entries.push({id,phase:team.trips.has(id) ? "Walking" : "Visiting",host:visit.host,to:sites.find(s=>s.id===visit.site)!.code});
+      const entries=team.journeys();
+      trackedTrip=entries.find(j=>j.id===following);
       const key=JSON.stringify(entries);
       if (key!==journeyKey) {journeyKey=key; onJourneys?.(entries);}
       cutaway(tracked ? tracked.group : undefined);
     }
     if (tracked && !flight) {
       const target = tracked.group.position.clone().add(new THREE.Vector3(0, 1.12*tracked.group.scale.y, 0));
-      if (transit && autoAngle) camera.position.copy(target).add(followOffset(tracked.group));
+      if(autoAngle && trackedTrip?.riders) {
+        const station=trackedTrip.meeting && stations.get(trackedTrip.meeting);
+        if(station && trackedTrip.phase==="In meeting"){
+          station.getWorldPosition(target);
+          target.y+=1.04;
+        }else{
+          const partner=trackedTrip.riders.find(id=>id!==following);
+          const group=partner && team.actors.get(partner)?.group;
+          if(group && group.position.distanceTo(tracked.group.position)<2.8){
+            target.x=(target.x+group.position.x)*.5;
+            target.z=(target.z+group.position.z)*.5;
+          }
+        }
+      }
+      if ((transit || enclosed || following===founderId) && autoAngle) {
+        const offset=camera.position.clone().sub(controls.target);
+        const desired=followOffset(tracked.group);
+        // Cut between the lobby and the glass side once the doors have
+        // cleared. An interpolated orbit would pass through the car roof.
+        const changeSide=desired.z*offset.z<0 && !!trackedTrip;
+        offset.lerp(desired,reducedMotion.matches || changeSide?1:1-Math.exp(-8*delta));
+        camera.position.copy(target).add(offset);
+      }
       else camera.position.add(target.clone().sub(controls.target));
       controls.target.copy(target);
       camera.lookAt(target);
@@ -703,19 +706,36 @@ export function createOfficeScene(
       (led.material as THREE.MeshStandardMaterial).emissiveIntensity =
         0.4 + (Math.sin(time * 3 + i * 3) > 0.1 ? 1 : 0);
     });
-    assets.steam.forEach((puff, i) => {
-      puff.position.y = 1.35 + ((time * 0.16 + i * 0.13) % 0.45);
-      (puff.material as THREE.MeshBasicMaterial).opacity =
-        0.23 * (1 - (puff.position.y - 1.35) / 0.45);
-    });
     assets.tick(time);
     syncBatches?.();
     batches.forEach((sync,i)=>{ if (floors[i].root.visible) sync(); });
-    renderer.render(scene, camera);
+    if(bay)lighting.streetShadows(controls.getDistance()>width*1.9+3 || controls.target.z < -depth/2-1);
+    if(ceiling){
+      const origin=(transit?.at(camera.position).room??room).position;
+      const eye=camera.position;
+      ceiling.visible=eye.y>origin.y && eye.y<origin.y+2.44
+        && Math.abs(eye.x-origin.x)<width/2 && Math.abs(eye.z-origin.z)<depth/2;
+      if(ceiling.visible)ceiling.position.copy(origin);
+    }
+    view.render();
     positionTag();
     needsRender = false;
   });
   return {
+    projects(items){displays.update(items);},
+    display(kind){
+      const floor=active()??floors[0];
+      const board=displays.boards[Math.max(0,floors.indexOf(floor))][kind];
+      if(!board)return;
+      following=null;
+      tourLevel=floor?.site.level;
+      controls.minDistance=1.7;
+      const center=board.getWorldPosition(new THREE.Vector3());
+      const span=floors.length?3.6:2.04;
+      const distance=span*.63*Math.max(9/16,1/camera.aspect)/Math.tan(camera.fov*Math.PI/360);
+      const eye=board.localToWorld(new THREE.Vector3(0,.09,distance));
+      fly(eye,center,true,true);
+    },
     viewSite(site) {
       if (!transit) return;
       selectedSite = site;
@@ -728,6 +748,30 @@ export function createOfficeScene(
       if (!reducedMotion.matches) team.visit(id,site);
       needsRender=true;
     },
+    setWalls(opaque) {
+      if(enclosed===opaque)return;
+      enclosed=opaque;
+      if(opaque&&!wallsBatched){
+        for(const wall of walls)batchOffice(wall.shell);
+        wallsBatched=true;
+      }
+      for(const wall of walls)wall.shell.visible=opaque;
+      if(neighbors)neighbors.shell.visible=opaque;
+      controls.minPolarAngle=opaque?.035:.35;
+      orbitLimits(opaque || following===founderId);
+      defaultPosition.copy(overview);
+      if(opaque)defaultPosition.set(.25,garage?2.13:1.92,.85).multiplyScalar(width);
+      if(neighbors)defaultPosition.set(targetX+3,width*(opaque?2.38:1.74),width*(opaque?1.83:2.35));
+      if(following){
+        autoAngle=true;
+        const person=team.actors.get(following);
+        if(person){
+          const target=person.group.position.clone().add(new THREE.Vector3(0,1.12*person.group.scale.y,0));
+          fly(target.clone().add(followOffset(person.group)),target);
+        }
+      } else frame();
+      needsRender=true;
+    },
     setDoorOpen(open) {
       doorTarget = open ? 1 : 0;
     },
@@ -737,15 +781,17 @@ export function createOfficeScene(
       speed = s;
     },
     select(id) {
-      needsRender = true;
-      markers.forEach((mesh, slotId) => {
-        const material = mesh.material as THREE.MeshStandardMaterial;
-        material.color.set(slotId === id ? "#bad978" : "#93a28b");
-        material.opacity = slotId === id ? 0.6 : 0.15;
-      });
+      selectedBay=id;
+      highlight(hoveredBay);
     },
     routine(moments) {
-      team.plan(moments, (!transit && !gates.length && (!initialized || paused)) || reducedMotion.matches);
+      // Restore local room occupants immediately, but always start remote
+      // visitors at their own desk so they have to take the lift.
+      if(!initialized && !reducedMotion.matches && moments.some(m=>m.visitSite || m.teamMeeting || m.outside)){
+        team.plan(moments.filter(m=>!m.visitSite && !m.teamMeeting && !m.outside),true);
+        initialized=true;
+      }
+      team.plan(moments, !initialized || reducedMotion.matches);
       initialized = true;
       needsRender = true;
     },
@@ -769,21 +815,42 @@ export function createOfficeScene(
       if (data.size === "hacker_den") return;
       const stop = officeTours[data.size][index];
       if (!stop) return fly();
-      const floor = floors.find(f=>f.site.id===stop.site);
+      const floor = stop.hallway ? active() ?? floors[0] : floors.find(f=>f.site.id===stop.site);
       tourLevel = floor?.site.level;
       const target = new THREE.Vector3(...stop.look);
       if (floor) target.add(floor.room.position);
-      fly(new THREE.Vector3(...stop.offset).add(target), target);
+      const eye=new THREE.Vector3(...stop.offset).add(target);
+      fly(enclosed?inside(eye,target,floor?.room.position??room.position):eye,target,false,stop.hallway);
     },
-    showUpgrade(slotId) {
-      if (reducedMotion.matches) return;
-      const zone = markers.get(slotId)?.parent;
+    showUpgrade(slotId, hold = false) {
+      if (!hold && reducedMotion.matches) return;
+      const zone = markers.get(slotId)?.parent ?? stations.get(slotId);
       if (!zone) return;
       following = null;
       controls.minDistance = 2.8;
-      const center = zone.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,.95,0));
-      const distance = Math.max(4.3, new THREE.Box3().setFromObject(zone).getSize(new THREE.Vector3()).length() * .84);
-      const eye = center.clone().add(new THREE.Vector3(.44,.52,.88).multiplyScalar(distance));
+      // Frame the worktop from near eye level so the pot and steam read
+      // against the backboard instead of disappearing into the floor.
+      const coffee = garage && data.upgrades.find(u => u.slotId === slotId && u.upgradeId === "coffee_corner");
+      const station=stations.get(slotId);
+      const aimHeight = coffee ? 1.19+(coffee.level-1)*.11 : station ? 1.16*station.scale.y : .95;
+      const center = zone.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,aimHeight,0));
+      const distance = coffee ? 3.48 + (coffee.level-1)*.43 : Math.max(4.3, new THREE.Box3().setFromObject(zone).getSize(new THREE.Vector3()).length() * .84);
+      const facing = station?.rotation.y ?? 0;
+      const suite=station?.userData.enclosed || station?.userData.fixture;
+      // Look down past the header into the room, not through the opposite wall.
+      const offset = coffee ? new THREE.Vector3(.29,.285,.93) : suite ? new THREE.Vector3(.14,.85,.64) : new THREE.Vector3(.44,.52,.88);
+      const eye = center.clone().add(offset.applyAxisAngle(new THREE.Vector3(0,1,0),facing).multiplyScalar(distance));
+      if(transit && station){
+        // Keep the camera inside the lift bank on the near edge. Raise it
+        // to retain the whole bay in view on the wide two-room floors.
+        const reach=eye.clone().sub(center).length();
+        eye.z=Math.min(eye.z,depth/2-.56);
+        eye.x=center.x+(eye.x-center.x)*.41;
+        eye.y=center.y+Math.sqrt(Math.max(0,reach*reach-(eye.x-center.x)**2-(eye.z-center.z)**2));
+      }
+      if(enclosed)inside(eye,center,active()?.room.position??room.position);
+      if (hold) return fly(eye,center,true);
+      orbitLimits(true);
       const origin = active()?.room.position ?? new THREE.Vector3();
       const home = new THREE.Vector3(targetX, targetHeight, 0).add(origin);
       const startEye = defaultPosition.clone().add(origin);
@@ -797,6 +864,7 @@ export function createOfficeScene(
         controls.target.lerpVectors(home,center,weight);
         needsRender = true;
         if (t >= 3.65) {
+          orbitLimits(enclosed);
           controls.minDistance = garage ? width*.65 : 5;
           flight = undefined;
         }
@@ -819,6 +887,14 @@ export function createOfficeScene(
       camera.position.copy(controls.target).add(offset.setLength(distance));
       controls.update();
     },
+    neighborhood() {
+      if(!bay)return;
+      following=null;
+      autoAngle=false;
+      controls.minDistance=garage?width*.65:5;
+      const center=new THREE.Vector3(0,0,-depth/2-5.3);
+      fly(center.clone().add(new THREE.Vector3(7,24,30)),center);
+    },
     reset() {
       tourLevel = undefined;
       following = null;
@@ -833,9 +909,11 @@ export function createOfficeScene(
       renderer.domElement.removeEventListener("pointerdown", pointerDown);
       renderer.domElement.removeEventListener("pointerup", pointerUp);
       renderer.domElement.removeEventListener("pointermove", pointerMove);
+      displays.dispose();
       palette.dispose();
       assets.dispose(scene);
-      sun.shadow.dispose();
+      view.dispose();
+      lighting.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.removeEventListener("pointerleave", leave);

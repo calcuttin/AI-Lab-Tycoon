@@ -1,4 +1,5 @@
-import type { UpgradeSlot } from "../data/officeLayouts";
+import { furnishingBay } from "../data/floorPlan";
+import type { OfficeSizeId, UpgradeSlot } from "../data/officeLayouts";
 import type { Group } from "three";
 import { buildArchitecture } from "./architecture";
 import type { OfficeSceneData } from "./createOfficeScene";
@@ -13,7 +14,9 @@ export function buildOfficeDetails(assets: OfficeObjects, room: Group, width: nu
   if (launches || wins || rounds) {
     const shelf = assets.group(room, left + (size === "hacker_den" ? 0.26 : 0.38), -0.65, Math.PI / 2);
     assets.box(shelf, 0, 1.32, 0.24, 3.2, 0.12, 0.56, "#593c36");
-    assets.box(shelf, 0, 2, 0, 3.2, 1.38, 0.08, "#26344b");
+    // Leave a reveal under the tower portrait frame, even after a launch.
+    const height=size==="building"?1.04:1.38;
+    assets.box(shelf, 0, 1.31+height/2, 0, 3.2, height, 0.08, "#26344b");
     const awards = [launches, wins, rounds];
     awards.forEach((value, i) => {
       if (!value) return;
@@ -30,95 +33,33 @@ export function buildOfficeDetails(assets: OfficeObjects, room: Group, width: nu
   }
 }
 
-// Staging belongs to the lease. Installed equipment replaces it and supplies the bonuses.
-export function stageVacantArea(assets: OfficeObjects, zone: Group, slot: UpgradeSlot, width: number, depth: number) {
-  const prop = assets.group(zone, 0, 0);
-  const spanX = (slot.width / 100) * (width - 1.4);
-  const spanZ = (slot.height / 100) * (depth - 1.4);
-  const tall = spanZ > spanX;
-  if (tall) prop.rotation.y = -Math.PI / 2;
-  prop.scale.setScalar(Math.min(1.35, Math.max(spanX, spanZ) / 3.5, Math.min(spanX, spanZ) / 2.15));
-  const colors = { amenity: "#427879", wellness: "#709568", infrastructure: "#57718a", executive: "#9e6b52" };
-  if (slot.type === "workstation") return;
-  if (slot.type === "utility") {
-    // Stacked moving cartons disappear when the player installs shelving.
-    for (let i=0; i<3; i++) {
-      const x=i===1 ? .45 : -.47;
-      const y=.33+(i===2 ? .59 : 0);
-      assets.box(prop,x,y,-.44,.86,.57,.76,"#b3834d");
-      assets.box(prop,x,y+.29,-.44,.12,.017,.76,"#e3c092");
-      assets.box(prop,x+.13,y,-.055,.31,.15,.01,"#f2e8cd");
+// Leave room to grow. Lease staging is small enough to read as unpacking,
+// with the actual appliances, chairs and fixtures arriving on purchase.
+export function stageVacantArea(o:OfficeObjects, zone:Group, slot:UpgradeSlot, size:OfficeSizeId) {
+  if(slot.type==="workstation") return;
+  const {spanX,spanZ,turn} = furnishingBay(size,slot);
+  const w=turn && turn%2 ? spanZ : spanX, d=turn && turn%2 ? spanX : spanZ;
+  const facing = o.group(zone,0,0,-(turn??0)*Math.PI/2);
+  const prop=o.group(facing,-w*.15,-d*.15);
+  prop.position.y=.04;
+  prop.scale.setScalar(Math.min(1,w/2.2,d/1.85));
+  o.contact(prop,0,0,1.45,1.12);
+  if(slot.type==="utility" || slot.type==="infrastructure") {
+    for(let i=0;i<(slot.type==="utility"?2:1);i++) {
+      const carton=o.group(prop,0,0,i*.11);
+      const y=.28+.56*i;
+      o.box(carton,0,y,0,.78,.55,.61,"#b3834d");
+      o.box(carton,0,y+.28,0,.1,.012,.62,"#e3c092");
+      o.box(carton,.16,y,.31,.25,.13,.012,"#f2e8cd");
     }
-    return { x: tall ? -.42 : 0, z: tall ? 0 : .42 };
-  }
-  assets.box(prop, 0, 0.049, 0, 3.26, 0.017, 2.03, colors[slot.type]);
-  for (const side of [-1, 1])
-    assets.box(prop, 1.5 * side, 0.06, 0, 0.047, 0.009, 1.95, "#f3d398");
-  if (slot.type === "amenity") {
-    if (["lounge", "game_room", "recreation"].includes(slot.id)) {
-      assets.sofa(prop, 0, -0.51, "#c96849");
-      assets.plant(prop, 1.28, -0.56, 0.86);
-    } else {
-      // A small breakfast bar with wooden stools.
-      assets.box(prop, 0, 0.5, -0.62, 2.7, 0.94, 0.6, "#ad7f50");
-      assets.box(prop, 0, 1, -0.62, 2.95, 0.09, 0.77, "#e9d5b9");
-      const fruit = ["#ee9821", "#9db445", "#da5d38"];
-      assets.cylinder(prop, 0, 1.12, -0.64, 0.3, 0.17, 0.17, "#235458");
-      fruit.forEach((c, i) => assets.sphere(prop, 0.14 * (i - 1), 1.24, -0.6 - (i % 2) * 0.14, 0.12, c));
-      for (const x of [-0.92, 0.92]) {
-        assets.cylinder(prop, x, 0.35, 0.07, 0.055, 0.14, 0.67, "#343e44");
-        assets.cylinder(prop, x, 0.7, 0.07, 0.26, 0.26, 0.11, "#e59950");
-        assets.mug(prop, x, 1.04, -0.54);
-      }
+  } else if(slot.type==="amenity") {
+    // A little wheeled tea cart.
+    for(const x of [-.41,.41]) for(const z of [-.21,.21]) {
+      o.cylinder(prop,x,.059,z,.06,.06,.05,"#343e44").rotation.z=Math.PI/2;
+      o.box(prop,x,.47,z,.035,.74,.035,"#39464b");
     }
-  } else if (slot.type === "executive") {
-    assets.box(prop, 0, 0.51, -0.5, 2.57, 0.91, 0.77, "#653e33");
-    assets.box(prop, 0, 0.99, -0.5, 2.72, 0.1, 0.87, "#ffdb97");
-    for (let i = -5; i <= 5; i++)
-      assets.box(prop, i * 0.23, 0.52, -0.1, 0.13, 0.78, 0.045, "#b17b4f");
-    assets.sign(prop, "AI LAB", "WELCOME", 1.23, 0.61, 0, 0.53, -0.052, true);
-    assets.box(prop, -0.51, 1.18, -0.59, 0.09, 0.31, 0.07, "#344852");
-    assets.box(prop, -0.51, 1.48, -0.59, 0.87, 0.52, 0.065, "#344852");
-    assets.sphere(prop, 0.74, 1.14, -0.47, 0.16, "#edb645");
-    assets.cylinder(prop, 0.74, 1.055, -0.47, 0.21, 0.21, 0.05, "#374844");
-  } else if (slot.type === "wellness") {
-    for (const x of [-0.93, 0.93]) {
-      assets.box(prop, x, 0.077, 0.41, 0.72, 0.038, 1.03, "#ecc990");
-      assets.cylinder(prop, x, 0.19, 0.18, 0.34, 0.36, 0.21, "#e17561");
-    }
-    assets.box(prop, 0, 0.29, -0.56, 2.96, 0.48, 0.7, "#926949");
-    for (let i = -2; i <= 2; i++) {
-      assets.sphere(prop, i * 0.56, 0.8, -0.56, 0.37, i % 2 ? "#478557" : "#849f44").scale.y = i % 2 ? 1.7 : 1.2;
-    }
-  } else if (["server", "data_center", "main_data"].includes(slot.id)) {
-    // Packed gear and an unconnected patch panel.
-    assets.storage(prop, -0.72, -0.55);
-    assets.box(prop, 0.69, 0.92, -0.56, 1.22, 1.72, 0.68, "#2f4558");
-    for (let i = 0; i < 5; i++) {
-      assets.box(prop, 0.69, 0.28 + i * 0.31, -0.21, 1.07, 0.24, 0.05, "#536177");
-      for (let j = 0; j < 6; j++)
-        assets.box(prop, 0.28 + j * 0.16, 0.28 + i * 0.31, -0.18, 0.096, 0.092, 0.028, "#121e30");
-    }
-  } else if (["board_room", "auditorium", "conf_room"].includes(slot.id)) {
-    assets.box(prop, 0, 0.27, -0.71, 2.9, 0.45, 0.49, "#7f5141");
-    assets.box(prop, 0, 1.26, -0.78, 2.76, 1.47, 0.14, "#17263c");
-    assets.box(prop, 0, 1.26, -0.69, 2.61, 1.32, 0.03, "#244366");
-    for (let i = 0; i < 8; i++)
-      assets.box(prop, -1.01 + i * 0.28, 1.18 + Math.sin(i * 1.8) * 0.12 + i * 0.049, -0.65,
-        0.21, 0.36 + i * 0.076, 0.03, i % 2 ? "#fdb745" : "#67d1b3");
-    for (const x of [-0.96, 0.96]) {
-      const seat = assets.chair(prop, x, 0.41, "#cf8568");
-      seat.rotation.y = x * 0.43;
-    }
-  } else {
-    const board = assets.group(prop, 0, -0.77);
-    for (const x of [-0.91, 0.91])
-      assets.box(board, x, 0.51, 0, 0.065, 1, 0.08, "#384945");
-    assets.box(board, 0, 1.26, 0, 2.2, 1.12, 0.09, "#f6eedd");
-    for (let i = 0; i < 4; i++)
-      assets.box(board, i * 0.4 - 0.64, 1.07 + i * 0.064, 0.06, 0.22, 0.21 + i * 0.14, 0.02, "#3a8370");
-    assets.plant(prop, -1.24, -0.48, 0.85);
-  }
-  // Raise the empty-area marker above the rug, in front of the props.
-  return { x: tall ? -0.52 : 0, z: tall ? 0 : 0.52 };
+    for(const y of [.19,.78]) o.box(prop,0,y,0,.91,.056,.51,"#b47b4b");
+    o.mug(prop,-.23,.81,0);
+    o.cylinder(prop,.2,.96,0,.069,.102,.3,"#83948b");
+  } else o.plant(prop,0,0,.87);
 }

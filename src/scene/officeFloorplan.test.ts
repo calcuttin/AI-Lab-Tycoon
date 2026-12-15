@@ -72,6 +72,6 @@ describe('physical office floorplans', () => {
   });
   it('allocates capacity exactly instead of rounding every workstation bay up', () => {
     const plan = getOfficeFloorplan('medium', [{ slotId: 'dev_area', upgradeId: 'basic_desks', level: 1 }], 1);
-    expect(plan.areas.filter((area) => area.slot.type === 'workstation').map((area) => area.desks.length)).toEqual([6, 6, 5]);
+    expect(plan.areas.filter((area) => area.slot.type === 'workstation').map((area) => area.desks.length)).toEqual([10, 9, 9]);
   });
 });

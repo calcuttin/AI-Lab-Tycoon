@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { gameEvents } from "../data/events";
 import { useGameStore } from "../store/gameStore";
 import { labShare, nextRival, profileFor, rivalRecord } from "../store/valley";
 import { founderLegacy, nextRound, ownership, partners, roundNames } from "../store/investors";
@@ -6,6 +7,30 @@ import { Button, PageHeader } from "./ui/Primitives";
 import { OfferNotice, RivalChallenge } from "./ValleyNews";
 import EmployeePortrait from "./EmployeePortrait";
 import type { View } from "./GameScreen";
+
+function DecisionLog() {
+  const log = useGameStore(s => s.eventLog);
+  if (!log.length) return null;
+  return (
+    <section className="valley-card industry decision-log">
+      <h2>Founder decisions</h2>
+      {log.map(({ eventId, choiceId, day }) => {
+        const event = gameEvents.find(item => item.id === eventId);
+        const choice = event?.choices.find(item => item.id === choiceId);
+        if (!choice || !event) return null;
+        return (
+          <div key={day + eventId}>
+            <small>Day {day + 1}</small>
+            <div>
+              <strong>{event.title}</strong> · {choice.label}
+              {choice.outcome && <p>{choice.outcome}</p>}
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
 
 function FundingDesk() {
   const stage = useGameStore(s => s.fundingRound);
@@ -99,6 +124,7 @@ export default function MarketView({ navigate }: {navigate: (view: View) => void
           <FundingDesk />
         </aside>
       </div>
+      <DecisionLog />
       <section className="valley-card industry">
         <h2>Valley wire</h2>
         {news.length ? news.map((item, i) => (

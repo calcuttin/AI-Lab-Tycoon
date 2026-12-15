@@ -1,3 +1,4 @@
+import { trainingCost } from '../data/founder';
 import { useState } from 'react';
 import { useGameStore } from '../store/gameStore';
 import type { Employee } from '../store/gameStore';
@@ -10,12 +11,7 @@ export default function EmployeeTraining() {
   const [selectedEmployee, setSelectedEmployee] = useState<string | null>(null);
   const [selectedSkill, setSelectedSkill] = useState<keyof Employee['skills'] | null>(null);
 
-  const trainingCosts: Record<keyof Employee['skills'], number> = {
-    development: 5000,
-    research: 5000,
-    creativity: 3000,
-    management: 4000,
-  };
+  const founder = useGameStore(s => s.founder);
 
   const handleTrain = () => {
     if (!selectedEmployee || !selectedSkill) return;
@@ -23,7 +19,7 @@ export default function EmployeeTraining() {
     const employee = employees.find(e => e.id === selectedEmployee);
     if (!employee || employee.career?.request || employee.career?.leaveUntil) return;
 
-    const cost = trainingCosts[selectedSkill];
+    const cost = trainingCost(selectedSkill, founder);
     if (money < cost) {
       alert('Not enough money for training!');
       return;
@@ -44,7 +40,7 @@ export default function EmployeeTraining() {
   return (
     <div className="space-y-4" style={{ fontFamily: 'var(--font-pixel)' }}>
       <h2 className="text-sm font-bold tracking-wide" style={{ color: '#b7d98e', textShadow: 'none' }}>
-        🎓 EMPLOYEE TRAINING
+        🎓 EMPLOYEE TRAINING {founder?.origin === "maker" && " · Builder discount 10%"}
       </h2>
 
       {employees.length === 0 ? (
@@ -116,7 +112,7 @@ export default function EmployeeTraining() {
               {(['development', 'research', 'creativity', 'management'] as const).map((skill) => {
                 const employee = employees.find(e => e.id === selectedEmployee);
                 const currentLevel = employee?.skills[skill] || 0;
-                const cost = trainingCosts[skill];
+                const cost = trainingCost(skill, founder);
                 const canTrain = currentLevel < 10 && money >= cost;
 
                 return (

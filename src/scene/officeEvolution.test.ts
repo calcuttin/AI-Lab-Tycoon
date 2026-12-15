@@ -1,7 +1,9 @@
-import { buildGarage, garageDesks } from "./garage";
+import { corePieces } from "../data/floorPlan";
+import { buildGarage } from "./garage";
 import { officeWidths } from "./architecture";
 import { Box3, CanvasTexture, Group } from "three";
 import { expect, it, vi } from "vitest";
+import { furnishingBay } from "../data/floorPlan";
 import { officeLayouts } from "../data/officeLayouts";
 import { buildOfficeDetails, stageVacantArea } from "./officeEvolution";
 import { OfficeObjects } from "./officeObjects";
@@ -24,11 +26,12 @@ it.each(officeLayouts)("builds the trophy display and usable floor decor in $nam
     for (const slot of layout.slots) {
       if (slot.type === "workstation") continue;
       const zone = new Group();
-      stageVacantArea(assets, zone, slot, width, depth);
+      stageVacantArea(assets, zone, slot, layout.id);
       const bounds = new Box3().setFromObject(zone);
       expect(bounds.isEmpty()).toBe(false);
-      expect(bounds.max.x - bounds.min.x).toBeLessThanOrEqual(width * slot.width / 100);
-      expect(bounds.max.z - bounds.min.z).toBeLessThanOrEqual(depth * slot.height / 100);
+      const bay=furnishingBay(layout.id,slot);
+      expect(Math.max(-bounds.min.x,bounds.max.x)).toBeLessThanOrEqual(bay.spanX/2);
+      expect(Math.max(-bounds.min.z,bounds.max.z)).toBeLessThanOrEqual(bay.spanZ/2);
       room.add(zone);
     }
   }
@@ -37,12 +40,15 @@ it.each(officeLayouts)("builds the trophy display and usable floor decor in $nam
   assets.dispose(room);
 });
 
-it("equips the garage with two tables, adding a desk per hire without cutting capacity", () => {
+it("equips the garage with four tables, adding a desk per hire without cutting capacity", () => {
   const layout = officeLayouts.find(l => l.id === "hacker_den")!;
-  expect(layout.baseCapacity).toBe(4);
+  expect(layout.baseCapacity).toBe(6);
   expect(layout.baseRent).toBe(500);
-  expect([0, 1, 2, 3, 4, 5, 6, 7].map(n => garageDesks(n).count)).toEqual([2, 2, 2, 3, 4, 5, 6, 7]);
-  expect(garageDesks(6).columns).toBe(3);
+  for(let count=0;count<=9;count++){
+    const desks=corePieces({size:"hacker_den",installedUpgrades:[]},Array.from({length:count},()=>({})),0);
+    expect(desks).toHaveLength(Math.max(count,4));
+    expect(desks.every(d=>d.scale===1)).toBe(true);
+  }
 });
 
 it.each([false, true])("raises the connected garage panels above head height and closes them again (night = %s)", night => {

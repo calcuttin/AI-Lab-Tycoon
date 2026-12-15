@@ -1,3 +1,4 @@
+import FounderStory from "./FounderStory";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useGameStore } from "../store/gameStore";
 import { getTimeSystem } from "../systems/time";
@@ -7,6 +8,7 @@ import OneOnOne from "./OneOnOne";
 import InvestorMeeting from "./InvestorMeeting";
 import TopBar from "./TopBar";
 import Sidebar from "./Sidebar";
+import CompanyNameDialog from "./CompanyNameDialog";
 import EventModal from "./EventModal";
 import StoryNotification from "./StoryNotification";
 import NotificationToast from "./NotificationToast";
@@ -67,7 +69,15 @@ export default function GameScreen({
   const hasReport = useGameStore((s) => !!s.monthlyReport);
   const meetingOpen = useGameStore((s) => s.meetingOpen);
   const talking = useGameStore(s => !!s.conversationId);
-  const reading = !!screening || talking || hasEvent || hasStory || hasReport || meetingOpen;
+  const [showFounder, setShowFounder] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const companyName = useGameStore(s => s.companyName);
+  useEffect(() => {
+    const gameTitle = document.title;
+    document.title = companyName + " · " + gameTitle;
+    return () => { document.title = gameTitle; };
+  }, [companyName]);
+  const reading = showFounder || renaming || !!screening || talking || hasEvent || hasStory || hasReport || meetingOpen;
   const gameSpeed = useGameStore((state) => state.gameSpeed);
   const isPaused = useGameStore((state) => state.isPaused);
 
@@ -88,11 +98,11 @@ export default function GameScreen({
         case "projects":
           return <ProjectsPanel navigate={handleViewChange} />;
         case "research":
-          return <ResearchTree />;
+          return <ResearchTree navigate={handleViewChange} />;
         case "employees":
           return <EmployeesPanel navigate={handleViewChange} />;
         case "office":
-          return <OfficeView navigate={handleViewChange} onScreen={setScreening} screening={!!screening} />;
+          return <OfficeView onFounder={() => setShowFounder(true)} navigate={handleViewChange} onScreen={setScreening} screening={!!screening} />;
         case "market":
           return <MarketView navigate={handleViewChange} />;
         case "milestones":
@@ -117,9 +127,9 @@ export default function GameScreen({
 
   return (
     <div className="app-shell">
-      <Sidebar currentView={currentView} setCurrentView={handleViewChange} />
+      <Sidebar onFounder={() => setShowFounder(true)} onRename={() => setRenaming(true)} currentView={currentView} setCurrentView={handleViewChange} />
       <div className="app-workspace">
-        <TopBar onReplayIntro={onReplayIntro} />
+        <TopBar screening={!!screening} onRename={() => setRenaming(true)} onReplayIntro={onReplayIntro} />
         <main className="app-main" id="main-content">
           <div
             key={currentView}
@@ -134,10 +144,16 @@ export default function GameScreen({
           </div>
         </main>
       </div>
+      {showFounder && <FounderStory onClose={() => setShowFounder(false)} />}
+      {renaming && <CompanyNameDialog current={companyName} onClose={() => setRenaming(false)}
+        onConfirm={name => {
+          useGameStore.getState().renameCompany(name);
+          setRenaming(false);
+        }} />}
       {screening && <MoveFilm {...screening} onFinish={finishMove} />}
       <EventModal />
       {talking && <OneOnOne />}
-      {!hasEvent && <StoryNotification />}
+      {!showFounder && !hasEvent && <StoryNotification />}
       {!hasEvent && !hasStory && !hasReport && meetingOpen && <InvestorMeeting />}
       <AchievementTracker />
       <NotificationToast />

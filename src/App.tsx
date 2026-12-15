@@ -1,3 +1,4 @@
+import type { FounderProfile } from './data/founder';
 import { useCallback, useEffect, useState } from 'react';
 import GameScreen from './components/GameScreen';
 import IntroScreen from './components/IntroScreen';
@@ -33,8 +34,8 @@ function App() {
     }, 450);
   };
 
-  const handleNewGame = () => {
-    useGameStore.getState().initializeGame();
+  const handleNewGame = (name: string, profile?: FounderProfile) => {
+    useGameStore.getState().initializeGame(name, profile);
     saveGame();
     const settings = loadIntroSettings();
     if (settings.skipIntro || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {

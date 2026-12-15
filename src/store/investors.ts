@@ -48,8 +48,8 @@ export function incomingOffer(funding: Funding, stage: FundingRound, day: number
   };
 }
 
-export function leverage(offer: Offer, reputation: number, products: ShippedProduct[]) {
-  const target = rounds.find(r => r.round === offer.round)!.reputation;
+export function leverage(offer: Offer, reputation: number, products: ShippedProduct[], bonus = 0) {
+  const target = Math.max(0, rounds.find(r => r.round === offer.round)!.reputation - bonus);
   const popular = products.slice(-3).some(p => (p.reception?.stars ?? 0) >= 4);
   return { target, strong: popular || reputation >= target };
 }

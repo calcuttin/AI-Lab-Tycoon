@@ -1,3 +1,6 @@
+import { chapterGoal } from "../data/founder";
+import { FounderPortrait } from "./FounderFields";
+import { companyLayouts } from "../data/officeLayouts";
 import { roundNames } from "../store/investors";
 import type { View } from "./GameScreen";
 import Icon, { type IconName } from "./ui/Icon";
@@ -37,27 +40,36 @@ const groups: {
 export default function Sidebar({
   currentView,
   setCurrentView,
+  onRename,
+  onFounder,
 }: {
+  onFounder: () => void;
+  onRename: () => void;
   currentView: View;
   setCurrentView: (view: View) => void;
 }) {
+  const founder = useGameStore(s => s.founder);
+  const chapterReady = useGameStore(s => !chapterGoal(s));
+  const companyName = useGameStore(s => s.companyName);
+  const size = useGameStore(s => s.office.size);
+  const location = companyLayouts(companyName).find(l => l.id === size)?.name;
   const hasRequests = useGameStore(s => s.employees.some(e => !!e.career?.request));
   const hasOffer = useGameStore((s) => !!s.funding.offer);
   const funding = useGameStore((s) => s.fundingRound);
   return (
     <aside className="app-sidebar">
-      <div className="brand">
+      <button type="button" className="brand" onClick={onRename} aria-label={`Rename company, ${companyName}`} title="Rename company">
         <span className="brand-mark">
           <Icon name="chip" size={24} />
         </span>
         <div>
-          AI LAB<span>TYCOON</span>
+          <bdi>{companyName}</bdi><span>FOUNDER</span>
         </div>
-      </div>
+      </button>
       <div className="workspace-label">
-        <span className="workspace-avatar">A</span>
+        <span className="workspace-avatar">{Array.from(companyName)[0]?.toUpperCase()}</span>
         <div>
-          Your very real company
+          {location}
           <small>
             {roundNames[funding]} · Private
             workspace
@@ -65,6 +77,11 @@ export default function Sidebar({
         </div>
       </div>
       <nav aria-label="Main navigation">
+        <button className="nav-item founder-link" title="Founder story" aria-label="Founder story"
+          data-offer={chapterReady || undefined} onClick={onFounder}>
+          {founder ? <FounderPortrait profile={founder} /> : <Icon name="learn" />}
+          <span>Founder story{founder && <small>{founder.name}</small>}</span>
+        </button>
         {groups.map((group) => (
           <div className="nav-group" key={group.label}>
             <p>{group.label}</p>

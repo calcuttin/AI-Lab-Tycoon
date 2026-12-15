@@ -4,6 +4,7 @@ import type { Surfaces } from "../data/officeStyles";
 import { inspectPlan } from "../data/walkGrid";
 import { buildOffice, type OfficeSceneData } from "./createOfficeScene";
 import { OfficeObjects } from "./officeObjects";
+import { personalDesk } from "./teamLife";
 import { buildCustomFloor } from "./customFloor";
 
 type StudioEvents = {
@@ -13,7 +14,7 @@ type StudioEvents = {
 };
 type Drag = {id:number; piece:Piece; start:Point; adding:boolean; candidate?:Piece};
 export function createStudio(host:HTMLDivElement,data:OfficeSceneData,site:number,events:StudioEvents) {
-  const {scene,camera,renderer,controls,assets,models,paintShell,palette,sun,room,width,floors}=buildOffice(host,data,data.size==="house",false,site);
+  const {scene,view,walls,bay,camera,renderer,controls,assets,models,paintShell,palette,lighting,room,width,floors}=buildOffice(host,data,data.size==="house",false,site);
   const level=floors[0]?.room??room;
   const canvas=renderer.domElement;
   canvas.setAttribute("aria-label","3D floor editor. Drag furniture to move it or drag open floor to orbit.");
@@ -44,7 +45,7 @@ export function createStudio(host:HTMLDivElement,data:OfficeSceneData,site:numbe
     tint.color.set(error?"#ff4b30":"#73ffab");
     fill.color.copy(tint.color);
     patch.scale.set(p.w,1,p.d);
-    front.visible=isRoom(p)||p.kind==="desk";
+    front.visible=isRoom(p)||!!p.suite||p.kind==="desk";
     front.position.z=p.d/2;
     border.forEach((m,i)=>{
       const side=i%2?1:-1;
@@ -55,7 +56,7 @@ export function createStudio(host:HTMLDivElement,data:OfficeSceneData,site:numbe
   }
   let items:Piece[]=[], selected="", tool:Tool|undefined, drag:Drag|undefined;
   let invalid=false;
-  const extras=new Map<string,{dispose:()=>void;length:number}>();
+  const extras=new Map<string,{dispose:()=>void;length:number;owner?:string}>();
   function remove(id:string){
     const group=models.get(id)!.node;
     group.removeFromParent();
@@ -63,27 +64,32 @@ export function createStudio(host:HTMLDivElement,data:OfficeSceneData,site:numbe
     extras.delete(id);models.delete(id);
   }
   function position(p:Piece) {
-    if(!isCore(p) && extras.has(p.id) && extras.get(p.id)!.length!==p.w)remove(p.id);
+    const extra=extras.get(p.id);
+    if(extra && (extra.length!==p.w || extra.owner!==p.ownerId))remove(p.id);
     if(!models.has(p.id)&&!isCore(p)){
       const kit=new OfficeObjects(), parent=new THREE.Group();
-      buildCustomFloor(kit,parent,data.size,[p],new Map());
+      const desks=new Map<string,ReturnType<OfficeObjects["desk"]>>();
+      buildCustomFloor(kit,parent,data.size,[p],new Map(),desks);
+      const owner=p.ownerId && data.employees.find(e=>e.id===p.ownerId);
+      const desk=owner && desks.get(owner.id);
+      if(owner && desk)personalDesk(kit,desk.group,owner,false,true,true);
       const node=parent.children[0] as THREE.Group;
       level.add(node);
       models.set(p.id,{node,paint:palette.piece(node,p)});
-      extras.set(p.id,{length:p.w,dispose:()=>kit.dispose(node)});
+      extras.set(p.id,{length:p.w,owner:p.ownerId,dispose:()=>kit.dispose(node)});
     }
     const model=models.get(p.id);
     if(!model)return;
     const {node}=model;
     const center=p.kind==="desk"?localPoint(p,0,-.35*(p.scale??1)):p;
     node.position.copy(node.parent!.worldToLocal(new THREE.Vector3(center.x,0,center.z)));
-    // Upgrade mats are already oriented to their original footprint.
+    // Installed models are already oriented inside their picking group.
     if(p.kind==="equipment"){
       node.userData.initialTurn??=p.turn;
       node.rotation.y=angle(p)+node.userData.initialTurn*Math.PI/2;
     } else node.rotation.y=angle(p);
   }
-  function render(){renderer.render(scene,camera);}
+  function render(){view.render();}
   function reset(top=false) {
     const distance=width*Math.max(top?1.32:1.74,1.85/camera.aspect);
     controls.target.set(0,top?0:.52,0);
@@ -99,6 +105,7 @@ export function createStudio(host:HTMLDivElement,data:OfficeSceneData,site:numbe
     if(!sized)reset();else render();
     sized=true;
   }
+  assets.onTextureReady=render;
   const observer=new ResizeObserver(resize);
   observer.observe(host);
   resize();
@@ -107,7 +114,11 @@ export function createStudio(host:HTMLDivElement,data:OfficeSceneData,site:numbe
     const r=canvas.getBoundingClientRect();
     if(x<r.left||x>r.right||y<r.top||y>r.bottom)return;
     ray.setFromCamera(new THREE.Vector2((x-r.left)*2/r.width-1,1-(y-r.top)*2/r.height),camera);
-    return ray.ray.intersectPlane(ground,new THREE.Vector3())??undefined;
+    const floor=ray.ray.intersectPlane(ground,new THREE.Vector3());
+    if(!floor)return;
+    const obstruction=ray.intersectObjects(walls.filter(w=>w.shell.visible).map(w=>w.shell),true)[0];
+    if(obstruction && obstruction.distance<ray.ray.origin.distanceTo(floor))return;
+    return floor;
   }
   function pick(){
     const hit=ray.intersectObjects(Array.from(models.values(),m=>m.node),true)[0];
@@ -117,7 +128,14 @@ export function createStudio(host:HTMLDivElement,data:OfficeSceneData,site:numbe
   }
   function restore(draw=true){
     for(const id of extras.keys())if(!items.some(p=>p.id===id))remove(id);
-    for(const p of items)position(p);
+    const assigned=new Set(items.map(p=>p.ownerId).filter(Boolean));
+    for(const p of items){
+      position(p);
+      if(p.kind==="desk" && p.occupantId){
+        const props=models.get(p.id)?.node.getObjectByName("Personal effects");
+        if(props)props.visible=!assigned.has(p.occupantId);
+      }
+    }
     highlight(items.find(p=>p.id===selected));if(draw)render();
   }
   function preview(p:Piece){
@@ -179,6 +197,13 @@ export function createStudio(host:HTMLDivElement,data:OfficeSceneData,site:numbe
   let tray:Piece|undefined;
   return {
     reset,
+    setWalls(opaque:boolean){
+      for(const wall of walls)wall.shell.visible=opaque;
+      bay?.setLift(!opaque && data.size==="house"?1:0);
+      controls.minAzimuthAngle=opaque?-Infinity:-1.45;
+      controls.maxAzimuthAngle=opaque?Infinity:1.45;
+      render();
+    },
     zoom(factor:number){
       camera.position.sub(controls.target).multiplyScalar(factor).add(controls.target);
       controls.update();
@@ -208,7 +233,7 @@ export function createStudio(host:HTMLDivElement,data:OfficeSceneData,site:numbe
     },
     dispose(){
       listeners.abort();observer.disconnect();controls.removeEventListener("change",render);
-      controls.dispose();palette.dispose();assets.dispose(scene);sun.shadow.dispose();
+      controls.dispose();palette.dispose();assets.dispose(scene);view.dispose();lighting.dispose();
       renderer.dispose();renderer.forceContextLoss();canvas.remove();
     },
   };

@@ -2,15 +2,22 @@ import { useState } from "react";
 import { useGameStore } from "../store/gameStore";
 import { showNotification } from "../systems/feedback";
 import { getAudioManager } from "../systems/audio";
+import ValleyRadio from "./ValleyRadio";
 import WelcomePanel from "./WelcomePanel";
 import IntroSettingsModal from "./IntroSettingsModal";
 import { Button } from "./ui/Primitives";
 
 export default function TopBar({
   onReplayIntro,
+  onRename,
+  screening,
 }: {
+  screening: boolean;
+  onRename: () => void;
   onReplayIntro?: () => void;
 }) {
+  const size = useGameStore(s => s.office.size);
+  const night = useGameStore(s => !!s.office.design?.night);
   const date = useGameStore((s) => s.currentDate);
   const speed = useGameStore((s) => s.gameSpeed);
   const paused = useGameStore((s) => s.isPaused);
@@ -51,6 +58,7 @@ export default function TopBar({
             </button>
           ))}
         </div>
+        <ValleyRadio size={size} night={night} muted={muted} screening={screening} />
         <Button
           icon={muted ? "muted" : "volume"}
           variant="ghost"
@@ -80,6 +88,7 @@ export default function TopBar({
           />
           {menu && (
             <div className="game-menu">
+              <Button onClick={() => { setMenu(false); onRename(); }}>Rename company</Button>
               <Button onClick={() => { setMenu(false); setHelp(true); }}>
                 How to play
               </Button>

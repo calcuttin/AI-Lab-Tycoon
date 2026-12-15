@@ -1,5 +1,5 @@
 export const accents = { Original: '', Lagoon: '#217e85', Clay: '#b55538', Orchid: '#7553a7', Pine: '#39774d' };
-export const floors = { Original: '', Oak: '#c6935e', Slate: '#576576', Limestone: '#e2d9c7' };
+export const floors = { Original: '', Oak: '#c6935e', Slate: '#576576', Limestone: '#e2d9c7', Carpet: '#63767b' };
 export const materials = { Matte:"#99aa94", Oak:"#dcae76", Walnut:"#946346", Linen:"#e4dac8", Steel:"#97adb8", Terrazzo:"#dfcaba" };
 export type Finish = { material:keyof typeof materials; color:string; tinted?:boolean };
 export type Surfaces = Partial<Record<"floor"|"walls"|"trim",Finish>>;
@@ -26,7 +26,7 @@ export const officeStyles = {
     floor: '#d9a76b', side: '#ac5139', back: '#bf674a', trim: '#573d32', ground: '#829b85',
   },
   half: {
-    era: 'Half a floor', detail: 'You have the west wing of floor five. Your team gets its own lobby, meeting suite and skyline views. The east wing still has tenants.',
+    era: 'Half a floor', detail: 'You have the west wing of floor five. You have a private meeting suite and share the lift lobby with the company next door.',
     floor: '#c7c3ac', side: '#325469', back: '#507884', trim: '#175953', ground: '#728897',
   },
   medium: {

@@ -1,3 +1,4 @@
+import { useContributors } from "../hooks/useContributors";
 import { useState, useCallback, useMemo } from 'react';
 import {
   calculateRoomBonuses,
@@ -18,7 +19,7 @@ export interface TeamImpact {
 }
 
 export function useTeamAssignment(project: Project | null) {
-  const employees = useGameStore((state) => state.employees);
+  const employees = useContributors();
   const projects = useGameStore((state) => state.projects);
   const policy = useGameStore((state) => state.policy);
   const office = useGameStore((state) => state.office);

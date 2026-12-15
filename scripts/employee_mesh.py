@@ -144,15 +144,26 @@ def panel(part,mat,pts,bind):
 
 # A fitted shirt with folds at the waistband and an inset neckline.
 def drape(x,y,z,a):
-    return (x,y+3*sin(a*5+y*.012),z+3.5*cos(10*a+y*.012))
+    # Diagonal tension folds under the arms, softer compression at the waist.
+    waist=exp(-((y-84)/90)**2)
+    underarm=exp(-((y-349)/94)**2)*abs(sin(a))**2
+    depth=3.8*cos(10*a+y*.012)+waist*7*sin(y*.087+4*sin(a)) + underarm*6*cos(a*6+y*.07)
+    return (x+sin(a)*depth,y+3*sin(a*5+y*.012)+5*waist*sin(3*a),z+cos(a)*depth)
+def creases(x,y,z,a):
+    fold=exp(-((y-176)/81)**2)+exp(-((y+29)/37)**2)
+    raised=fold*(4.2*sin(y*.134+2.8*cos(a))+2.4*cos(4*a+y*.063))
+    return (x+raised*sin(a),y+fold*5*cos(a*3+y*.01),z+raised*cos(a))
 rings('base','shirt',[(-40,196,144),(-35,201,146),(-19,198,145),(7,193,140),
- (23,193,141),(37,190,138),(69,172,119),(115,178,124),(180,159,116),
- (231,154,114),(296,170,123),(382,191,134),(439,207,124),(476,229,104),
- (504,225,98),(530,183,87),(545,115,81),(562,79,73),(554,67,67)],trunk,16,drape,1)
+ (23,193,141),(37,190,138),(69,172,119),(93,173,122),(115,178,124),(133,172,121),(180,159,116),
+ (231,154,114),(296,170,123),(336,181,129),(359,185,130),(382,191,134),(439,207,124),(476,229,104),
+ (504,225,98),(530,183,87),(545,115,81),(562,79,73),(554,67,67)],trunk,24,drape,1)
 rings('base','skin',[(510,77,78),(559,56,61),(592,47,55,4),(632,47,55,9),(678,74,77,9)],neck,16)
 rings('knit','hem',[(539,112,96),(548,106,92),(561,87,84),(564,75,78),(562,68,70)],trunk,20)
 # Separate underlayer, lapels, folded collar, stitched placket and buttons.
 for s in sides:
+    # Tailored back yoke and topstitch across the shoulder blade.
+    cord('open','hem',[(0,441,-125,2),(s*61,442,-121,2),(s*115,447,-104,2),
+        (s*148,455,-86,2),(s*167,468,-71,1.5)],trunk,5)
     panel('open','top',[(0,544,105),(s*61,544,93),(s*42,492,126),(s*24,440,140),
           (s*12,405,144),(0,368,144),(0,424,146)],trunk)
     panel('open','hem',[(s*69,562,67),(s*115,516,103),(s*102,449,132),
@@ -162,6 +173,10 @@ for s in sides:
     cord('hood','hem',[(s*19,498,114,9),(s*97,548,80,31),(s*118,558,-6,41),
         (s*105,526,-106,54),(s*53,464,-136,62),(0,412,-129,42)],trunk,10)
     cord('hood','ivory',[(s*40,520,128,3),(s*33,440,139,3),(s*48,368,142,3)],trunk)
+# Chest pocket shaped over the left half of the shirt.
+panel('pocket','shirt',[(43,391,135),(139,395,96),(132,297,86),(90,275,111),(45,299,125)],trunk)
+cord('pocket','hem',[(43,389,136,2.4),(89,390,126,2.4),(139,393,96,2.4)],trunk)
+oval('pocket','button',90,373,125,4,4,2,trunk,7)
 for y,z in [(278,131),(189,122),(97,130),(6,145)]:
     oval('open','button',6,y,z,5,5,3,trunk,6)
 rings('base','denim',[(-91,140,86,-13),(-54,173,110,-6),(0,177,115),(80,162,98)],'hips',16,smooth=1)
@@ -195,10 +210,19 @@ for s in sides:
     rings('base','shirt',[(528,25,53,0,x-s*31),(510,54,85,0,x-s*19),(479,73,97,0,x-s*5),
         (438,76,92,0,x),(357,66,76,0,x),(298,60,64,0,x),(243,62,61,0,x),
         (217,55,60,0,x),(189,60,65,-3,x),(171,55,59,-6,x),(152,60,61,1,x),
-        (113,55,54,5,x),(102,49,51,5,x)],sleeve,10,smooth=1)
+        (113,55,54,5,x),(102,49,51,5,x)],sleeve,14,creases,1)
     rings('rolled','hem',[(156,61,66,4,x),(141,62,67,4,x),(112,60,65,4,x),(92,55,62,4,x)],sleeve)
-    rings('long','shirt',[(136,55,57,2,x),(85,56,58,1,x),(16,45,48,0,x),(-29,49,50,0,x),(-51,39,43,0,x)],sleeve,12,smooth=1)
-    rings('long','hem',[(-45,41,44,0,x),(-78,38,39,0,x)],sleeve)
+    rings('long','shirt',[(136,55,57,2,x),(85,56,58,1,x),(16,45,48,0,x),(-29,49,50,0,x),(-51,39,43,0,x)],sleeve,14,creases,1)
+    rings('long','hem',[(-43,41,44,0,x),(-48,43,46,0,x),(-74,39,40,0,x),(-78,37,38,0,x)],sleeve,16)
+    oval('long','button',x+s*39,-62,4,3,5,5,'forearm'+side,6)
+    if s==1:
+        rings('watch','frame',[(-34,32,37,0,x),(-55,31,36,0,x)],'forearm'+side,16)
+        oval('watch','button',x+31,-44,0,5,19,19,'forearm'+side,12)
+        oval('watch','eye',x+35,-44,0,3,16,16,'forearm'+side,12)
+        cord('watch','ivory',[(x+38,-32,0,1),(x+38,-44,0,1),(x+38,-47,9,1)],'forearm'+side)
+    # Ribbing and a turned edge on the rolled cotton sleeve.
+    rings('rolled','shirt',[(136,62,68,4,x),(127,64,69,4,x),(118,62,68,4,x)],sleeve,14)
+    rings('rolled','shirt',[(107,59,65,4,x),(101,60,64,4,x),(94,58,63,4,x)],sleeve,14)
     rings('base','skin',[(122,32,33,3,x),(94,43,46,4,x),(29,36,39,2,x),(-50,26,32,0,x),
         (-87,26,31,0,x),(-124,24,42,2,x),(-150,18,43,4,x),(-166,15,38,4,x)],wrist,10,smooth=1)
     for i,length in enumerate([56,70,79,71]):
@@ -212,6 +236,9 @@ for s in sides:
 def face(x,y,z,a):
     def bump(cx,cy,w,h): return exp(-((abs(x)-cx)/w)**2-((y-cy)/h)**2)
     relief=(3*bump(36,731,31,13)-7*bump(35,711,26,15)+4*bump(47,686,33,22)
+        -1.8*bump(35,722,22,4)+1.6*bump(36,700,16,5)
+        -1.2*bump(28+(670-y)*.32,657,4,14)-1.7*bump(31,652,4,5)
+        +1.8*bump(46,675,24,17)-1.7*bump(62,657,17,22)
         +9*bump(0,700,12,29)+17*bump(0,678,12,12)+8*bump(13,676,8,7)
         -1.4*bump(0,667,12,6)+3*bump(6,653,24,9)+2*bump(0,644,20,6)
         -1*bump(0,637,20,6)+3*bump(0,622,32,13))
@@ -222,21 +249,27 @@ rows=[(606,6,10,81),(608,21,25,72),(612,33,43,58),(619,45,55,48),(628,55,70,37),
     (828,54,68,0),(839,29,39,0),(843,9,13,0)]
 surface=[]
 for a,b in zip(rows,rows[1:]):
-    cnt=5 if 626<=a[0]<732 else 2
+    cnt=7 if 626<=a[0]<732 else 3
     for i in range(cnt): surface.append(tuple(x+(y-x)*i/cnt for x,y in zip(a,b)))
-rings('base','face',surface+[rows[-1]],head,64,face)
+rings('base','face',surface+[rows[-1]],head,72,face)
 for s in sides:
     oval('base','skin',s*89,689,1,17,34,21,'head')
     oval('base','ear',s*99,690,10,9,20,12,'head')
-    oval('jewelry','button',s*94,657,14,4,10,5,'head',6)
+    cord('base','skin',[(s*x,y,z,r) for x,y,z,r in [(94,664,12,3),(101,676,6,4),
+        (102,695,-6,4),(99,710,0,5),(94,718,11,4),(89,711,18,3)]],'head')
+    cord('jewelry','button',[(s*(96+8*sin(i*pi/8)),643+16*cos(i*pi/8),12+10*sin(i*pi/8),1.65)
+        for i in range(17)],'head',6)
+    # A shallow lower lid sits under the moving eye instead of a dark outline.
+    cord('features','skin',[(s*17,711,110,.5),(s*26,707,111,1.35),(s*34,705,109,1.65),
+        (s*45,707,103,1.3),(s*52,712,98,.6)],'lids',7)
     # Almond-shaped eye and eyelid roll, with all eye parts on the same
     # blink pivot. The outer canthus follows the curve of the temple.
     # Wrap the whites around the skull, with a shallow lower lid.
     cord('features','ivory',[(s*16,712,110,.5),(s*23,712,108,4.8),
         (s*34,712,104,7.5),(s*45,713,99,5.1),(s*53,714,95,.4)],'lids',12)
     oval('features','iris',s*34,712,110,8.3,7.1,2.8,'gaze',14)
-    oval('features','eye',s*34,712,112,5.8,5.6,2,'gaze',12)
-    oval('features','glint',s*34-2.7,714,114,1.9,1.7,1,'gaze',8)
+    oval('features','eye',s*34,712,112,4.6,4.5,2,'gaze',12)
+    oval('features','glint',s*34-2.7,714,114,1.36,1.29,1,'gaze',8)
     cord('features','lash',[(s*16,712,112,1),(s*23,717,114,1.8),(s*34,719,113,2),
         (s*45,718,106,1.7),(s*53,714,100,1.5),(s*56,714,97,.4)],'lids')
     cord('features','hair',[(s*16,735,122,1.6),(s*26,736,121,3.1),(s*40,737,114,3.3),
@@ -287,6 +320,10 @@ for i in range(20):
             r=(22 if part=='waves' else 13)*min(1,(j+1)/3,(12.5-j)/3)
             pts.append((x,y,z,r))
         cord(part,'lock' if i%5==0 else 'hair',pts,'head',7)
+        # Fine tapered strands cast a broken highlight along each larger wave.
+        if part=='waves':
+            cord(part,'lock' if i%3 else 'hair',[(x+sin(a)*r*.91+3*cos(k+i),y+3*sin(i),
+                z+cos(a)*r*.91+3*sin(.7*k),max(.56,2.15-k*.12)) for k,(x,y,z,r) in enumerate(pts)],'head',5)
 # Cheek-to-chin contour, with a split moustache.
 for s in sides:
     cord('beard','hair',[(s*82,699,40,3),(s*77,672,49,6),(s*67,648,60,10),
@@ -315,6 +352,20 @@ for i in range(36):
     a=i*2.39996
     r=sqrt((i+.5)/36)
     oval('fade','lock' if i%6==0 else 'hair',90*r*cos(a),844-64*r*r,111*r*sin(a),18,12,13,'head',6)
+# Sweep fine overlapping sections away from an off-centre part, continuing
+# down the occiput. Their tapered ends blend into the larger locks below.
+for i in range(44):
+    a=.74+i*4.82/43
+    pts=[]
+    for k,(y,w,d) in enumerate([(863,9,12),(863,29,41),(854,57,77),(837,76,96),
+            (811,93,115),(785,101,126),(748,102,123),(702,94,114),(675,81,103)]):
+        angle=a+.061*sin(k*.8+i*.42)
+        # Shorter at the temples so nothing crosses the eye or the cheek.
+        if k>5 and cos(a)>.45: break
+        lift=2.8*cos(i*2.1+k*.66)
+        pts.append(((w+lift)*sin(angle)+12*exp(-k*.7),y+lift,(d+lift)*cos(angle)-k,
+                    [1,3.7,5.3,6.1,6.4,4.8,3.7,2,1][k]))
+    cord('volume','lock' if i%5==2 else 'hair',pts,'head',5)
 # Small overlapping spirals break up the outlines of textured hair.
 def curl(part,x,y,z,r,i):
     pts=[]
@@ -341,6 +392,8 @@ for i in range(28):
          for j,(w,y,shift,r) in enumerate([(65,816,0,9),(88,786,0,19),(95,742,1,20),(98,698,1,21),
              (101,655,4,23),(111,612,2,21),(121,569,12,16),(129,525,23,11),(136,493,37,1)])]
     cord('longHair','lock' if i%7==1 else 'hair',pts,'head',8)
+    cord('longHair','lock',[(px+x*r*.95,py+sin(k+i)*4,pz+z*r*.95,2.2-.21*k)
+        for k,(px,py,pz,r) in enumerate(pts)],'head',5)
     cord('bob','lock' if i%7==1 else 'hair',pts[:5]+[(x*94,592+sin(i)*9,z*96,6)],'head',8)
 for i in range(16):
     a=i*pi/8

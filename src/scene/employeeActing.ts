@@ -33,6 +33,10 @@ export function demeanor(e: Employee, day: number): Demeanor {
 }
 
 export type Interaction = {
+  lunch?: boolean;
+  cycling?: boolean;
+  rinsing?: boolean;
+  footRest?: number;
   fixture?: "board" | "sofa" | "meeting" | "private" | "kitchen" | "lounge";
   demeanor?: Demeanor;
   // Shared by conversation partners, independent of other groups.

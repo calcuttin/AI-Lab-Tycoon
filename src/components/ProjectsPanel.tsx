@@ -1,3 +1,5 @@
+import { founderId } from "../data/contributors";
+import { useContributors } from "../hooks/useContributors";
 import { launchIncome } from "../store/valley";
 import { OfferNotice, Reviews, RivalChallenge } from "./ValleyNews";
 import { useState } from "react";
@@ -82,7 +84,7 @@ function ProjectCard({ project }: { project: Project }) {
             aria-label={`Remove ${e.name} from project`}
             onClick={() => removeFromTeam(e.id)}
           >
-            {e.name}{e.career?.leaveUntil && " · Back day " + (e.career.leaveUntil + 1)}
+            {e.name}{e.id === founderId && " · Founder"}{e.career?.leaveUntil && " · Back day " + (e.career.leaveUntil + 1)}
             <Icon name="close" size={11} />
           </button>
         ))}
@@ -105,7 +107,7 @@ function ProjectCard({ project }: { project: Project }) {
               onClick={() => addToTeam(e.id)}
             >
               <Icon name="plus" size={12} />
-              {e.name}
+              {e.name}{e.id === founderId && " · Founder"}
             </button>
           ))}
           {!availableEmployees.length && (
@@ -121,7 +123,7 @@ function ProjectCard({ project }: { project: Project }) {
 }
 export default function ProjectsPanel({ navigate }: { navigate?: (view: View) => void }) {
   const projects = useGameStore((s) => s.projects);
-  const employees = useGameStore((s) => s.employees);
+  const employees = useContributors();
   const shipped = useGameStore((s) => s.totalProjectsCompleted);
   const products = useGameStore((s) => s.shippedProducts);
   const paused = useGameStore((s) => s.isPaused);

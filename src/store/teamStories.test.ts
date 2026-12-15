@@ -1,7 +1,9 @@
 import { beforeEach, expect, it } from "vitest";
 import { type Employee, type Project, useGameStore } from "./gameStore";
+import { leasePlans } from "../data/walkGrid";
+import { officeSites } from "../data/officeSites";
 import { upgradeOptions } from "../data/officeLayouts";
-import { developTeam, lifeOf, officeMoments, onboard, supportTeam, thought, withoutTeammate } from "./teamStories";
+import { developTeam, lifeOf, officeMoments, onboard, ridingTogether, scheduleOffice, supportTeam, thought, withoutTeammate } from "./teamStories";
 
 const state = useGameStore.getState;
 const people: Employee[] = ["Sam Lee", "Pat Chen", "Dee Smith"].map((name, i) => ({
@@ -101,4 +103,86 @@ it("lets an older company build memories without inventing hiring dates", () => 
   const roster = developTeam(state(),state().employees,[]);
   expect(lifeOf(roster[0]).joined).toBeUndefined();
   expect(lifeOf(roster[0]).energy).toBeGreaterThan(0);
+});
+
+it.each([8, 12, 36])("staggers room handoffs and gives all %i people time at their desks", count => {
+  const employees=Array.from({length:count},(_,i)=>({...people[i%3],id:"team-"+i,name:"Hire "+i}));
+  const office={...state().office,size:"medium" as const,installedUpgrades:[
+    ["conf_room","conference_room"], ["kitchen","full_kitchen"], ["lounge","game_corner"],
+    ["wellness","nap_corner"], ["server","server_room"],
+  ].map(([slotId,upgradeId])=>({slotId,upgradeId,level:1}))};
+  const schedule=(daysPlayed:number)=>officeMoments({employees,office,daysPlayed,projects:[]});
+  const first=schedule(0).map(m=>m.kind);
+  expect(first).toEqual(expect.arrayContaining(["meeting","coffee","game"]));
+  if(count===36)expect(first).toEqual(expect.arrayContaining(["walk","pair","nap"]));
+  const working=new Set<string>(), social=new Set<string>(), meetings=new Set<string>();
+  let previous=new Map<string,string>();
+  for(let day=0;day<=180;day++){
+    const moments=schedule(day);
+    const ids=moments.flatMap(m=>m.ids);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.length).toBeLessThanOrEqual(count===36?18:count-3);
+    const rooms=moments.filter(m=>m.slotId);
+    const cast=new Map(rooms.map(m=>[m.slotId!,m.ids.join("/")]));
+    expect(cast.size).toBe(rooms.length);
+    if(day)expect(rooms.filter(m=>previous.get(m.slotId!)!==m.ids.join("/")).length).toBeLessThanOrEqual(1);
+    previous=cast;
+    meetings.add(cast.get("conf_room")!);
+    for(const id of ids)social.add(id);
+    for(const {id} of employees)if(!ids.includes(id))working.add(id);
+  }
+  expect(meetings.size).toBeGreaterThan(3);
+  expect(working.size).toBe(count);
+  expect(social.size).toBe(count);
+});
+
+it.each(["large","building","campus"] as const)("keeps %s visits separate from local shifts and rotates the visitors",size=>{
+  const count=size==="large"?61:size==="building"?145:169;
+  const employees=Array.from({length:count},(_,i)=>({...people[i%3],id:"staff"+i}));
+  const office={...state().office,size,installedUpgrades:[]};
+  const plans=leasePlans(office,employees);
+  const sites=officeSites(size);
+  const at=(id:string)=>sites.find(s=>plans[s.id].some(p=>p.occupantId===id))!;
+  const guests=new Set<string>(),wings=new Set<number>();
+  let simultaneous=false;
+  let previous=new Map<string,string>();
+  for(let daysPlayed=0;daysPlayed<270;daysPlayed++){
+    const moments=officeMoments({employees,office,daysPlayed,projects:[]});
+    const participants=moments.flatMap(m=>m.ids);
+    expect(new Set(participants).size).toBe(participants.length);
+    const trips=moments.filter(m=>m.visitSite);
+    const cast=new Map(trips.map(m=>[m.title,m.ids.join("/")]));
+    for(const [route,people] of cast)if(previous.has(route))expect(people,route+" day "+daysPlayed).toBe(previous.get(route));
+    previous=cast;
+    if(trips.length)expect(moments.some(m=>m.kind==="meeting")).toBe(true);
+    const kinds=new Set<boolean>();
+    for(const {ids:[host,guest],visitSite} of trips){
+      const start=at(guest),end=at(host);
+      expect(end.id).toBe(visitSite);
+      expect(start.id).not.toBe(visitSite);
+      guests.add(guest);
+      wings.add(start.wing);
+      kinds.add(start.wing===end.wing);
+    }
+    if(kinds.size===2)simultaneous=true;
+  }
+  expect(wings.size).toBe(size==="campus"?3:1);
+  expect(simultaneous).toBe(size==="campus");
+  expect(guests.size).toBeGreaterThan(5);
+});
+
+it("sends a small team to a staffed building only when four real seats are available",()=>{
+  const staff=Array.from({length:4},(_,i)=>({...people[i%3],id:"staff"+i,name:i===3?"Sam Park":people[i].name}));
+  const office={size:"campus" as const,installedUpgrades:[]};
+  const lease=leasePlans(office,staff);
+  const desk=(i:number)=>({...lease[1].find(p=>p.occupantId)!,id:"desk"+i,occupantId:staff[i].id});
+  const room=lease[7].find(p=>p.kind==="meeting")!;
+  const plans={2:[desk(0),desk(1)],7:[desk(2),desk(3),room]};
+  const moment=scheduleOffice(staff,office,plans,1).find(m=>m.teamMeeting)!;
+  expect(moment.title).toContain("A2 → B3");
+  expect(moment.ids).toEqual(staff.map(p=>p.id));
+  expect(moment.slotId).toBe(room.id);
+  expect(ridingTogether(["staff0","staff3"],staff)).toBe("Sam Lee & Sam Park");
+  expect(scheduleOffice(staff.slice(1),office,plans,1).some(m=>m.teamMeeting)).toBe(false);
+  expect(scheduleOffice(staff,office,{...plans,7:[desk(2),desk(3)]},1).some(m=>m.teamMeeting)).toBe(false);
 });

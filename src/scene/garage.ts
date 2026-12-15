@@ -1,3 +1,6 @@
+import { residentialWall } from "./residentialWall";
+import { furnishing } from "./furnishing";
+import { electronicsBench } from "./workspaces";
 import * as THREE from "three";
 import type { OfficeSceneData } from "./createOfficeScene";
 import { OfficeObjects } from "./officeObjects";
@@ -9,7 +12,7 @@ const half = garageWidth / 2;
 const back = -garageWidth * 0.36;
 const trim = "#f3e2bd";
 const steel = "#424c51";
-const doorX = 1.36;
+export const doorX = 1.36;
 const bay = 4.94;
 const panelHeight = 0.65;
 const travel = 2.2;
@@ -31,22 +34,16 @@ export function doorAssembly(o: OfficeObjects, room: THREE.Group, night: boolean
   const door = o.group(room, doorX, 0);
   door.name = "Sectional garage door";
   door.userData.moving = true;
-  const sky = new THREE.MeshStandardMaterial({
-    color: night ? "#334674" : "#8fc9df",
-    emissive: night ? "#18346a" : "#79c9f9",
-    emissiveIntensity: 0.52,
-  });
   const panels = Array.from({length: 4}, (_, row) => {
     const panel = o.group(door, 0, 0);
     o.box(panel, 0, 0, 0, bay, panelHeight - 0.014, 0.075, "#b7bdb4");
+    // Flexible seal overlaps the next section at the hinged edge.
+    o.box(panel,0,panelHeight/2-.008,-.016,bay,.034,.029,"#555a55");
     for (let i = -2; i <= 2; i++) {
       const x = i * 0.96;
-      o.box(panel, x, 0, 0.042, 0.85, 0.43, 0.03, row === 3 ? steel : "#88928e");
-      if (row === 3) {
-        o.mesh(panel, new THREE.PlaneGeometry(0.75, 0.32), sky, x, 0, 0.06);
-        o.box(panel, x, 0, 0.07, 0.036, 0.33, 0.03, "#d7d7c7");
-      } else {
-        o.box(panel, x, 0, 0.062, 0.79, 0.37, 0.05, "#d1d2c7");
+      for (const sign of [-1,1]) {
+        o.box(panel, x, 0, sign*.042, .85, .43, .03, "#88928e");
+        o.box(panel, x, 0, sign*.062, .79, .37, .05, "#d1d2c7");
       }
     }
     for (const x of [-2.36, -0.48, 0.48, 2.36])
@@ -92,19 +89,21 @@ export function doorAssembly(o: OfficeObjects, room: THREE.Group, night: boolean
 }
 
 // A large single pour, with expansion joints, old tire tracks and stains.
-export function garageFloor(ctx: CanvasRenderingContext2D) {
-  ctx.fillStyle = officeStyles.hacker_den.floor;
-  ctx.fillRect(0, 0, 1024, 768);
-  // Seeded speckle avoids a regular grid and stays put across lighting changes.
-  let seed = 215;
-  function noise() {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
+export function garageFloor(ctx: CanvasRenderingContext2D,aggregate:THREE.DataTexture) {
+  // The aggregate is periodic, but the tire marks and joints span one pour.
+  const slab=ctx.createImageData(1024,768);
+  const {data,width,height}=aggregate.image;
+  if(!data)return;
+  for(let y=0;y<768;y++)for(let x=0;x<1024;x++){
+    const k=(y*1024+x)*4;
+    const grain=data[((height-1-(y%height))*width+x%width)*4]/234;
+    const wear=1+.044*Math.sin(.017*x+.012*y)+.039*Math.cos(.022*y-.019*x);
+    slab.data[k]=146*grain*wear;
+    slab.data[k+1]=139*grain*wear;
+    slab.data[k+2]=127*grain*wear;
+    slab.data[k+3]=255;
   }
-  for (let i = 0; i < 24000; i++) {
-    ctx.fillStyle = i % 2 ? "#56453325" : "#e6ddbc32";
-    ctx.fillRect(noise() * 1024, noise() * 768, 2 + i % 3, 2);
-  }
+  ctx.putImageData(slab,0,0);
   ctx.fillStyle = "#463c3145";
   for (const x of [336, 686]) ctx.fillRect(x, 0, 2, 768);
   ctx.fillRect(0, 385, 1024, 2);
@@ -130,7 +129,7 @@ export function garageFloor(ctx: CanvasRenderingContext2D) {
   }
 }
 
-function shell(o: OfficeObjects, room: THREE.Group, night: boolean) {
+function shell(o: OfficeObjects, room: THREE.Group) {
   const theme = officeStyles.hacker_den;
   const rear = o.group(room, 0, back);
   const occlusion = o.texture(256, 192, ctx => {
@@ -139,13 +138,15 @@ function shell(o: OfficeObjects, room: THREE.Group, night: boolean) {
     ctx.fillStyle = "#1e322b9e";
     ctx.fillRect(26, 24, 204, 144);
   });
-  const shadow = o.mesh(room, new THREE.PlaneGeometry(11.6, 8.9),
+  const shadow = o.mesh(room, new THREE.PlaneGeometry(garageWidth+2.6, -back*2+2.4),
     new THREE.MeshBasicMaterial({map: occlusion, transparent: true, depthWrite: false}),
     0, -0.41, 0);
   shadow.rotation.x = -Math.PI / 2;
   shadow.castShadow = false;
-  o.box(rear, -2.85, 1.55, 0, 3.3, 3.1, 0.17, theme.back);
-  o.box(rear, 4.16, 1.55, 0, 0.68, 3.1, 0.17, theme.back);
+  for(const side of [-1,1]){
+    const jamb=doorX+side*bay/2;
+    o.box(rear,(side*half+jamb)/2,1.55,0,half-side*jamb,3.1,.17,theme.back);
+  }
   o.box(rear, doorX, 2.91, 0, bay + 0.3, 0.39, 0.17, theme.back);
   const gable = new THREE.Shape();
   gable.moveTo(-half, 3.1);
@@ -155,10 +156,10 @@ function shell(o: OfficeObjects, room: THREE.Group, night: boolean) {
   o.mesh(rear, new THREE.ExtrudeGeometry(gable, { depth: 0.18, bevelEnabled: false }), o.material(theme.back), 0, 0, -0.09);
   for (const side of [-1, 1]) {
     const slope = -side * Math.atan(1.55 / half);
-    o.box(rear, side * 2.33, 3.92, -0.12, 5.02, 0.16, 1.01, "#42515a").rotation.z = slope;
-    o.box(rear, side * 2.33, 3.92, 0.4, 5.02, 0.19, 0.12, trim).rotation.z = slope;
+    o.box(rear, side * (half/2+.08), 3.92, -0.12, Math.hypot(half,1.55)+.26, 0.16, 1.01, "#42515a").rotation.z = slope;
+    o.box(rear, side * (half/2+.08), 3.92, 0.4, Math.hypot(half,1.55)+.26, 0.19, 0.12, trim).rotation.z = slope;
   }
-  o.box(rear, 0, 3.08, 0.09, 9.12, 0.18, 0.24, "#784629");
+  o.box(rear, 0, 3.08, 0.09, garageWidth+.12, 0.18, 0.24, "#784629");
   const sign = o.texture(512, 144, ctx => {
     ctx.fillStyle = "#103d39";
     ctx.fillRect(0, 0, 512, 144);
@@ -166,62 +167,26 @@ function shell(o: OfficeObjects, room: THREE.Group, night: boolean) {
     ctx.strokeStyle = "#83b6a3";
     ctx.strokeRect(7, 7, 498, 130);
     ctx.textAlign = "center";
-    ctx.font = "bold 104px sans-serif";
     ctx.fillStyle = "#fffad9";
-    ctx.fillText("AI LAB", 256, 109);
+    o.paintCompany(ctx,256,74,464,110);
   });
   o.mesh(rear, new THREE.PlaneGeometry(2.72, 0.77), new THREE.MeshStandardMaterial({map: sign}), 0, 3.61, 0.14);
   const side = o.group(room, -half, 0, Math.PI / 2);
-  o.box(side, 0, 1.55, 0, -back * 2, 3.1, 0.17, theme.side);
+  residentialWall(o,side,back,-back,3.1,theme.side,trim,[-2.04],1.83,1.49,2.57);
   o.box(side, 0, 0.52, 0.09, -back * 2, 1, 0.025, "#416758");
   o.box(side, 0, 1.06, 0.1, -back * 2, 0.085, 0.035, "#b34b26");
   for (let i = -3; i <= 3; i++)
-    o.box(side, i * 1.02, 1.55, 0.125, 0.11, 3.1, 0.115, "#a67349");
+    if(i!==-2)o.box(side, i * 1.02, 1.55, 0.125, 0.11, 3.1, 0.115, "#a67349");
+  o.box(side,-2.04,.72,.125,.11,1.44,.115,"#a67349");
+  o.box(side,-2.04,2.86,.125,.11,.48,.115,"#a67349");
   o.box(side, 0, 3.12, 0, -back * 2 + 0.16, 0.17, 0.43, theme.trim);
-  // A high horizontal window over the inherited couch.
-  o.box(side, -1.99, 2.04, 0.23, 1.91, 1.13, 0.1, "#35443e");
-  for (const x of [-2.56, -1.99, -1.42]) {
-    const pane = o.box(side, x, 2.04, 0.295, 0.51, 0.92, 0.04, "#94c5ce");
-    pane.material = new THREE.MeshStandardMaterial({
-      color: night ? "#263957" : "#aad2d5", emissive: night ? "#162745" : "#80b1c0",
-    });
-  }
-  o.box(side, -1.99, 1.45, 0.35, 2.08, 0.11, 0.4, trim);
   o.box(side, 0, 2.82, 0.24, 6.33, 0.055, 0.055, steel);
   o.box(side, 2.48, 2.43, 0.21, 0.55, 0.71, 0.18, "#54626a");
   o.box(side, 2.48, 2.43, 0.32, 0.41, 0.54, 0.07, "#8e9799");
-  // Concrete drive, cedar fence and clipped hedges behind the opening.
-  o.box(rear, doorX, -0.19, -1.87, 5.5, 0.4, 3.8, "#b7aa98");
-  o.box(rear, doorX, 0.013, -1.73, 5.5, 0.01, 0.04, "#716b61");
-  o.box(rear, 0, -0.25, -4.69, 8.72, 0.42, 1.87, "#565c60");
-  o.box(rear, 0, -0.17, -5.68, 8.72, 0.35, 0.21, "#c7bda9");
-  for (let i = 0; i < 4; i++) {
-    o.box(rear, -3.34 + i * 2.24, -0.035, -4.71, 1.16, 0.01, 0.076, "#e5daac");
-    const shrub = o.mesh(rear, new THREE.DodecahedronGeometry(0.64 + (i % 3) * 0.09),
-      o.material(["#447051", "#648436", "#809b41"][i % 3]), -4.29 + i * 0.75, 0.42, -2.53);
-    shrub.rotation.x = i;
-  }
-  // Border the curb with planting so the end of the road stays behind the garden.
-  for (let i = 0; i < 5; i++) {
-    const bush = o.mesh(rear, new THREE.DodecahedronGeometry(0.67 + 0.07 * (i % 2)),
-      o.material(["#3a704b", "#638b43", "#7e9b42"][i % 3]), 4.53, 0.17, -0.96 - i * 0.94);
-    bush.rotation.y = i;
-    bush.scale.y = 1.25;
-  }
-  for (let i = 0; i < 12; i++)
-    o.box(rear, -4.8 + i * 0.29, 0.5, -1.23, 0.27, 1.74, 0.13, i % 2 ? "#936544" : "#a87550");
-  // The curbside mailbox marks the edge of the driveway.
-  o.box(rear, -1.03, 0.47, -3.32, 0.11, 1.04, 0.11, "#a46d41");
-  o.box(rear, -1.03, 1.07, -3.32, 0.4, 0.32, 0.55, "#356481");
-  o.box(rear, -0.8, 1.25, -3.32, 0.045, 0.41, 0.04, "#c22f25");
-  o.box(rear, -0.8, 1.41, -3.19, 0.05, 0.12, 0.28, "#c22f25");
-  for (const x of [-2.45, -1.68]) {
-    o.box(rear, x, 0.52, -0.53, 0.65, 1.04, 0.63, x < -2 ? "#385c42" : "#2c6b78");
-    o.box(rear, x, 1.07, -0.53, 0.74, 0.09, 0.73, steel);
-  }
+
 }
 
-export function workbench(o: OfficeObjects, room: THREE.Group, left = -2.66, depth = back + .52, rotation = 0) {
+export function workbench(o: OfficeObjects, room: THREE.Group, left = -half+1.84, depth = back + .52, rotation = 0) {
   const bench = o.group(room, left, depth, rotation);
   o.box(bench, 0, 0.96, 0, 2.63, 0.12, 0.83, "#bf8753");
   o.box(bench, 0, 1.85, -0.32, 2.6, 1.52, 0.1, "#563c2d");
@@ -253,9 +218,7 @@ export function workbench(o: OfficeObjects, room: THREE.Group, left = -2.66, dep
     o.cylinder(bench, x, 0.46, 0.04, 0.18, 0.18, 0.42, x < 0.6 ? "#e1ac3e" : "#366983");
     o.cylinder(bench, x, 0.69, 0.04, 0.19, 0.19, 0.04, "#b6b9b3");
   }
-  o.box(bench, -0.74, 1.17, 0.07, 0.74, 0.29, 0.4, "#164e58");
-  o.box(bench, -0.74, 1.34, 0.07, 0.27, 0.065, 0.08, steel);
-  o.mug(bench, 0.91, 1.02, 0.08);
+  electronicsBench(o,bench);
   o.box(bench, 0, 2.68, -0.08, 2.64, 0.12, 0.49, steel);
   const strip = o.box(bench, 0, 2.62, 0.16, 2.48, 0.075, 0.07, trim);
   strip.material = new THREE.MeshBasicMaterial({ color: "#fff3cd" });
@@ -270,7 +233,7 @@ function boxOfParts(o: OfficeObjects, parent: THREE.Group, x: number, y: number,
   o.box(carton, 0, 0.28, 0, 0.72, 0.56, 0.64, "#bb864d");
   o.box(carton, 0, 0.56, 0, 0.13, 0.012, 0.65, "#e3bf83");
   o.box(carton, 0, 0.48, 0.322, 0.13, 0.16, 0.013, "#e3bf83");
-  o.box(carton, -0.17, 0.24, 0.324, 0.22, 0.12, 0.016, "#f4e4c6");
+  furnishing(o,carton).label(-.17,.24,.322,.26,.12,"PARTS");
   return carton;
 }
 
@@ -282,10 +245,23 @@ export function garageSofa(o:OfficeObjects,corner:THREE.Group,compact=false) {
   o.sofa(corner,0,0,"#a54824").userData.part="body";
   const table=o.group(corner,compact?-.52:.14,compact?.94:.98);
   table.userData.part="keep";
-  o.box(table,0,.25,0,.96,.41,.54,"#815537");
+  const furniture=furnishing(o,table);
+  furniture.soft([0,.423,0],[.96,.074,.54],"#9a6439",.021,"keep","wood");
+  furniture.box(0,.164,0,.89,.039,.49,"#815537","keep","wood");
+  for(const x of [-.409,.409])for(const z of [-.212,.212])
+    o.cylinder(table,x,.219,z,.037,.027,.337,"#593b2b");
+  furniture.book(.108,.184,0,.347,"#6b3433");
+  furniture.book(.143,.238,.016,.296,"#34434b");
   const pizza=o.group(table,-.14,0,.17);
   o.box(pizza,0,.5,0,.51,.082,.51,"#eee1b3");
-  o.cylinder(pizza,0,.55,0,.185,.185,.013,"#ba3723");
+  // A few slices left in the open box.
+  for(let i=0;i<5;i++){
+    const slice=o.group(pizza,0,0,i*Math.PI/4);
+    for(const [r,y,c] of [[.213,.551,"#b97032"],[.19,.562,"#edaf48"]] as const)
+      o.mesh(slice,new THREE.CylinderGeometry(r,r,.013,8,1,false,.015,.742),o.material(c),0,y,0);
+    for(const [x,z] of [[.037,.094],[.091,.119]])
+      o.cylinder(slice,x,.571,z,.024,.024,.006,"#a33119");
+  }
   o.mug(table,.35,.46,0);
 }
 
@@ -295,58 +271,81 @@ function garageLife(o: OfficeObjects, room: THREE.Group, data: OfficeSceneData) 
     const board = o.group(room, -half + 0.24, -0.48, Math.PI / 2);
     o.box(board, 0, 1.86, 0, 2.66, 1.45, 0.08, steel);
     o.box(board, 0, 1.86, 0.055, 2.54, 1.34, 0.045, "#ebe7d5");
+    const kit=furnishing(o,board);
+    kit.label(-.719,2.461,.081,.812,.119,"WEEK 01  /  MVP","#ebe7d5",steel);
+    kit.label(.597,2.461,.081,.924,.119,"ACTIVE USERS","#ebe7d5","#235948");
+    for(const x of [-.483,.467])o.cylinder(board,x,1.185,.151,.018,.018,.277,x>0?"#174264":"#963733").rotation.z=Math.PI*.5;
     for (let i = 0; i < 9; i++) {
       const note = o.box(board, -1 + (i % 3) * 0.31, 2.22 - Math.floor(i / 3) * 0.34, 0.09,
         0.25, 0.27, 0.015, ["#ffbd30", "#f47f68", "#51aba1"][i % 3]);
       note.rotation.z = Math.sin(i) * 0.11;
+      const writing=["Auth","Bugs","Ship","Tests","Docs","API","Signups","Calls","Pitch"];
+      kit.label(note.position.x,note.position.y,.099,.203,.092,writing[i],["#ffbd30","#f47f68","#51aba1"][i%3]).rotation.z=note.rotation.z;
     }
     for (let i = 0; i < 4; i++)
       o.box(board, 0.19 + i * 0.264, 1.53 + i * 0.12, 0.09, 0.17, 0.24 + i * 0.24, 0.02, "#267264");
     o.box(board, 0, 1.14, 0.14, 2.66, 0.05, 0.16, steel);
   }
-  const boxes = o.group(room, 1.36, 2.61, -0.14);
-  boxOfParts(o, boxes, 0, 0.05, 0);
-  boxOfParts(o, boxes, 0.78, 0.05, 0.04);
-  boxOfParts(o, boxes, 0.7, 0.61, 0.04).rotation.y = 0.2;
+  if (!data.upgrades.some(item=>item.upgradeId==="storage_closet")) {
+    const boxes = o.group(room, 3.47, 3.76, -0.14);
+    boxOfParts(o, boxes, 0, 0.05, 0);
+    boxOfParts(o, boxes, 0.78, 0.05, 0.04);
+    boxOfParts(o, boxes, 0.7, 0.61, 0.04).rotation.y = 0.2;
+  }
   for (let i = 0; i < 3; i++) {
-    const tire = o.mesh(room, new THREE.TorusGeometry(0.32, 0.115, 8, 24), o.material("#25272b"), 3.98, 0.16 + 0.22 * i, 2.33);
+    const tire = o.mesh(room, new THREE.TorusGeometry(0.32, 0.115, 8, 24), o.material("#25272b"), 5.49, 0.16 + 0.22 * i, 3.66);
     tire.rotation.x = Math.PI / 2;
   }
   // Orange extension lead from the wall to the first borrowed desk.
   const cable = new THREE.CatmullRomCurve3([
-    [-4.22,0.41,-1.74],[-4.08,0.091,-1.75],[-3.5,0.08,-1.98],
+    [-half+.28,0.41,-1.74],[-half+.42,0.091,-1.75],[-3.5,0.08,-1.98],
     [-2.4,0.08,-1.81],[-2.17,0.08,-1.05],[-1.36,0.08,-0.48],
   ].map(([x,y,z]) => new THREE.Vector3(x,y,z)));
   o.mesh(room, new THREE.TubeGeometry(cable, 32, 0.023, 6), o.material("#d25218"), 0, 0, 0);
-  o.box(room, -4.24, 0.41, -1.74, 0.08, 0.23, 0.19, "#ede0be");
+  o.box(room, -half+.26, 0.41, -1.74, 0.08, 0.23, 0.19, "#ede0be");
   // Yellow stripes mark the old parking bay.
   for (let i = 0; i < 8; i++) {
     o.box(room, 0.05 + 0.48 * i, 0.043, back + 0.43, 0.22, 0.01, 0.32, "#e1ac35").rotation.y = -0.5;
   }
   // A loaner skateboard still lives by the couch.
-  const board = o.group(room, -1.19, 2.68, 0.35);
+  const board = o.group(room, -2.43, 3.56, 0.35);
   for (const x of [-0.32, 0.32]) {
-    for (const z of [-0.105, 0.105]) o.sphere(board, x, 0.112, z, 0.066, steel);
+    o.cylinder(board,x,.111,0,.016,.016,.23,steel).rotation.x=Math.PI/2;
+    for (const z of [-.105,.105]){
+      o.cylinder(board,x,.112,z,.064,.064,.052,"#e3c898").rotation.x=Math.PI/2;
+      o.cylinder(board,x,.112,z,.019,.019,.057,steel).rotation.x=Math.PI/2;
+    }
     o.box(board, x * 1.4, 0.218, 0, 0.18, 0.057, 0.28, "#dc792a").rotation.z = x;
   }
   o.box(board, 0, 0.19, 0, 0.79, 0.058, 0.28, "#cf5826");
   o.box(board, 0, 0.22, 0, 0.25, 0.01, 0.28, trim);
 }
 
-export function garageDesks(teamSize: number) {
-  const count = Math.max(2, teamSize);
-  return { count, columns: count <= 4 ? 2 : 3 };
-}
-
 export function deskLamp(o: OfficeObjects, desk: THREE.Group, night: boolean) {
   const lamp = o.group(desk, -0.68, -0.25);
-  const yellow = "#f8ac28";
-  o.cylinder(lamp, 0, 0.9, 0, 0.13, 0.15, 0.06, steel);
-  o.box(lamp, -0.04, 1.13, 0, 0.036, 0.52, 0.036, steel).rotation.z = 0.18;
-  o.box(lamp, 0, 1.54, 0, 0.039, 0.41, 0.039, steel).rotation.z = -0.51;
-  o.cylinder(lamp, 0.13, 1.64, 0.04, 0.07, 0.164, 0.18, yellow).rotation.x = -0.5;
-  o.sphere(lamp, 0.14, 1.57, 0.09, 0.066, trim).material =
-    new THREE.MeshBasicMaterial({color: "#fff5ce"});
+  const {ring,wire}=furnishing(o,lamp);
+  const graphite="#313234";
+  o.cylinder(lamp,0,.88,0,.122,.145,.044,graphite);
+  o.cylinder(lamp,0,.918,0,.041,.041,.061,steel);
+  for(const z of [-.025,.025]){
+    wire([[0,.932,z],[-.101,1.286,z],[-.103,1.332,z]],.012,graphite);
+    wire([[-.096,1.329,z],[.044,1.55,z],[.143,1.72,z]],.012,steel);
+  }
+  wire([[.022,.895,0],[-.117,1.234,0],[-.117,1.33,0],[.062,1.616,0],[.134,1.73,0]],.008,"#20232a");
+  for(const [x,y] of [[0,.945],[-.103,1.33],[.138,1.717]]){
+    o.cylinder(lamp,x,y,0,.033,.033,.08,graphite).rotation.x=Math.PI/2;
+    o.cylinder(lamp,x,y,.041,.015,.015,.015,"#b28a53").rotation.x=Math.PI/2;
+  }
+  const shade=o.group(lamp,.139,.055);
+  shade.position.y=1.634;shade.rotation.x=-.57;
+  const profile=[[.164,-.083],[.145,-.037],[.094,.052],[.053,.081],[.047,.128],[0,.128]];
+  o.mesh(shade,new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),32),
+    o.material("#ba7529",.31,.46),0,0,0);
+  const liner=o.material("#f5dbac",.43);
+  o.mesh(shade,new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r*.98,y)).reverse(),32),liner,0,0,0);
+  furnishing(o,shade).ring(0,-.083,0,.164,.005,graphite).rotation.x=Math.PI/2;
+  ring(0,.895,0,.128,.004,"#b28a53").rotation.x=Math.PI/2;
+  o.sphere(shade,0,-.052,0,.059,trim).material=o.glow("#fff0c7");
   if (night) {
     const light = new THREE.PointLight("#ffbc52", 1.9, 1.85);
     light.position.set(0.15, 1.5, 0.18);
@@ -355,7 +354,7 @@ export function deskLamp(o: OfficeObjects, desk: THREE.Group, night: boolean) {
 }
 
 export function buildGarage(o: OfficeObjects, room: THREE.Group, data: OfficeSceneData) {
-  shell(o, room, data.night);
+  shell(o, room);
   workbench(o, room);
   garageLife(o, room, data);
   return doorAssembly(o, room, data.night);

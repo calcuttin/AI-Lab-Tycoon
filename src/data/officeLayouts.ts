@@ -303,9 +303,9 @@ export const officeLayouts: OfficeLayout[] = [
   {
     id: 'hacker_den',
     name: 'Startup Garage',
-    description: 'Two borrowed desks and a workbench in a rented garage.',
+    description: 'Four borrowed desks and a workbench in a rented double garage.',
     backgroundStyle: 'hacker',
-    baseCapacity: 4,
+    baseCapacity: 6,
     baseRent: 500,
     upgradeCost: 0,
     slots: [
@@ -319,7 +319,7 @@ export const officeLayouts: OfficeLayout[] = [
     name: 'House 404',
     description: 'Work in the house. The garage stays open as your workshop and equipment annex.',
     backgroundStyle: 'home',
-    baseCapacity: 6, baseRent: 950, upgradeCost: 4500,
+    baseCapacity: 10, baseRent: 950, upgradeCost: 4500,
     slots: [
       { id: 'main_work', type: 'workstation', name: 'Living room', x: 42, y: 26, width: 32, height: 58 },
       { id: 'corner_1', type: 'amenity', name: 'Kitchen nook', x: 76, y: 17, width: 23, height: 42 },
@@ -333,7 +333,7 @@ export const officeLayouts: OfficeLayout[] = [
     name: 'Sunset Works',
     description: 'A private suite in a shared coworking space.',
     backgroundStyle: 'office',
-    baseCapacity: 8,
+    baseCapacity: 14,
     baseRent: 1500,
     upgradeCost: 10000,
     slots: [
@@ -351,7 +351,7 @@ export const officeLayouts: OfficeLayout[] = [
     name: 'West Wing',
     description: 'The west half of floor five, with a shared lift lobby and your own meeting suite.',
     backgroundStyle: 'modern',
-    baseCapacity: 11, baseRent: 2900, upgradeCost: 24000,
+    baseCapacity: 20, baseRent: 2900, upgradeCost: 24000,
     slots: [
       { id: 'main_work', type: 'workstation', name: 'Window desks', x: 6, y: 17, width: 38, height: 34 },
       { id: 'secondary_work', type: 'workstation', name: 'West desks', x: 6, y: 54, width: 38, height: 35 },
@@ -367,7 +367,7 @@ export const officeLayouts: OfficeLayout[] = [
     name: 'Garden Loft',
     description: 'A full floor in a tech building. Starting to look legit.',
     backgroundStyle: 'modern',
-    baseCapacity: 15,
+    baseCapacity: 26,
     baseRent: 5000,
     upgradeCost: 50000,
     slots: [
@@ -388,7 +388,7 @@ export const officeLayouts: OfficeLayout[] = [
     name: 'Skyline Floors',
     description: 'Three connected floors, with an observation deck above the city.',
     backgroundStyle: 'premium',
-    baseCapacity: 30,
+    baseCapacity: 42,
     baseRent: 15000,
     upgradeCost: 200000,
     slots: siteSlots('large'),
@@ -398,7 +398,7 @@ export const officeLayouts: OfficeLayout[] = [
     name: 'AI Lab Tower',
     description: 'All twelve floors, from the street lobby to the rooftop boardroom.',
     backgroundStyle: 'tower',
-    baseCapacity: 40, baseRent: 28000, upgradeCost: 325000,
+    baseCapacity: 72, baseRent: 28000, upgradeCost: 325000,
     slots: siteSlots('building'),
   },
   {
@@ -406,12 +406,19 @@ export const officeLayouts: OfficeLayout[] = [
     name: 'Innovation Campus',
     description: 'Your own campus with multiple buildings. You made it.',
     backgroundStyle: 'campus',
-    baseCapacity: 50,
+    baseCapacity: 96,
     baseRent: 50000,
     upgradeCost: 500000,
     slots: siteSlots('campus'),
   },
 ];
+
+// Keep static lease IDs and save data independent of the player's branding.
+export function companyLayouts(companyName: string) {
+  return officeLayouts.map(layout => layout.id === "building"
+    ? { ...layout, name: companyName + " Tower" }
+    : layout);
+}
 
 // Helper functions
 export function getLayoutById(id: OfficeSizeId): OfficeLayout | undefined {

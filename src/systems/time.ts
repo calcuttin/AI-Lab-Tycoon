@@ -1,51 +1,25 @@
 import { useGameStore } from '../store/gameStore';
 
 export class TimeSystem {
-  private timerId: ReturnType<typeof setTimeout> | null = null;
-  private lastUpdate: number = 0;
+  private timerId: ReturnType<typeof setInterval> | null = null;
 
   start() {
-    const store = useGameStore.getState();
-    if (store.isPaused) return;
+    this.stop();
+    const { gameSpeed, isPaused } = useGameStore.getState();
+    if (isPaused || !gameSpeed) return;
 
-    this.lastUpdate = Date.now();
-    this.tick();
+    // GameScreen restarts this timer on speed changes. Check for blocking UI
+    // once per game day, without polling at the renderer's frame rate.
+    this.timerId = setInterval(() => {
+      if (document.hidden || document.querySelector('dialog[open]')) return;
+      useGameStore.getState().advanceDay();
+    }, 1000 / gameSpeed);
   }
 
   stop() {
-    if (this.timerId !== null) {
-      clearTimeout(this.timerId);
-      this.timerId = null;
-    }
-  }
-
-  private tick() {
-    const store = useGameStore.getState();
-
-    if (store.isPaused || store.gameSpeed === 0) {
-      this.timerId = setTimeout(() => this.tick(), 250);
-      return;
-    }
-
-    const now = Date.now();
-    const delta = now - this.lastUpdate;
-
-    // Base tick rate: 1 second per day at 1x speed
-    const baseTickRate = 1000; // 1 second = 1 day
-    const tickRate = baseTickRate / store.gameSpeed;
-
-    if (delta >= tickRate) {
-      store.advanceDay();
-      this.lastUpdate = now;
-    }
-
-    this.timerId = setTimeout(() => this.tick(), 16); // ~60fps update loop
-  }
-  
-  update() {
-    // Restart with new settings
-    this.stop();
-    this.start();
+    if (this.timerId === null) return;
+    clearInterval(this.timerId);
+    this.timerId = null;
   }
 }
 

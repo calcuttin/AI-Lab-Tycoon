@@ -9,7 +9,8 @@ const areas = [
   { id: "closet", name: "Closet", x: 23, y: 31, number: "03" },
 ];
 
-export default function IllustratedGarage({ selectedSlot, onSelect, upgrades, paused, speed, working, staff }: {
+export default function IllustratedGarage({ companyName, selectedSlot, onSelect, upgrades, paused, speed, working, staff }: {
+  companyName?: string;
   selectedSlot: string | null;
   onSelect: (slotId: string | null) => void;
   upgrades: InstalledUpgrade[];
@@ -39,7 +40,7 @@ export default function IllustratedGarage({ selectedSlot, onSelect, upgrades, pa
     <div ref={host} className="illustrated-garage" data-running={!paused && visible}
       style={{ "--garage-cycle": `${8 / Math.max(1, speed)}s` } as CSSProperties}>
       <div className="garage-status">
-        <span className="eyebrow">THE FOUNDER YEARS</span>
+        <span className="eyebrow">{companyName ?? "THE FOUNDER YEARS"}</span>
         <span><span className={`status-dot ${paused ? "paused" : ""}`} />{paused ? "Paused" : `Live · ${speed}×`}</span>
       </div>
       <div className="garage-stage" role="group" aria-label="Founder garage work areas">

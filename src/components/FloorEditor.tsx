@@ -1,7 +1,8 @@
+import { contributors } from "../data/contributors";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { accessPoints, catalog, corePieces, displayName, starterFurniture, fixedAreas, fixture, furnish, isCore, isRoom, isWall,
+import { accessPoints, catalog, displayName, fixedAreas, hallwaySpans, fixture, isCore, isRoom, isWall,
   snap, widths, type Piece, type Point, type Tool } from "../data/floorPlan";
-import { inspectPlan } from "../data/walkGrid";
+import { inspectPlan, furnishedFloor } from "../data/walkGrid";
 import { useGameStore } from "../store/gameStore";
 import { Button, Modal } from "./ui/Primitives";
 import "./floorEditor.css";
@@ -18,6 +19,7 @@ export function PlanSymbol({p}:{p:Piece}) {
     <circle r=".1" fill="#adc870"/>
   </>;
   if(kind==="desk") return <g transform={`scale(${p.scale})`}>
+    {p.cubicle && <path d="M-.91 .16V-.94H.91V.16" stroke="#385150" strokeWidth=".075" fill="none"/>}
     <rect x="-.88" y="-.81" rx=".09" width="1.76" height=".95" fill={p.paint?.body?.color??"#cc9765"} stroke="#76583c" strokeWidth=".04"/>
     <rect x="-.51" y="-.68" width="1.02" height=".14" rx=".04" fill="#263d44"/>
     <rect x="-.34" y="-.29" width=".68" height=".22" rx=".04" fill="#f1e6ca"/>
@@ -26,9 +28,9 @@ export function PlanSymbol({p}:{p:Piece}) {
     <rect x="-.4" y=".69" width=".8" height=".2" rx=".08" fill="#203e3c"/>
   </g>;
   if(isRoom(p)) return <>
-    <rect x="-1.75" y="-1.75" width="3.5" height="3.5" fill={p.paint?.base?.color??"#accbc3"}/>
-    <path d="M-.65 1.75H-1.75V-1.75H1.75V1.75H.65" fill="none" stroke="#335b60" strokeWidth=".13"/>
-    <path d="M-.65 1.75H.65" stroke="#2e7f72" strokeWidth=".06" strokeDasharray=".14 .09"/>
+    <rect x={-w/2} y={-d/2} width={w} height={d} fill={p.paint?.base?.color??"#accbc3"}/>
+    <path d={`M-.65 ${d/2}H${-w/2}V${-d/2}H${w/2}V${d/2}H.65`} fill="none" stroke="#335b60" strokeWidth=".13"/>
+    <path d={`M-.65 ${d/2}H.65`} stroke="#2e7f72" strokeWidth=".06" strokeDasharray=".14 .09"/>
     <rect x="-1" y="-1.68" width="2" height=".14" fill="#203e3c"/>
     {kind==="kitchen"?<>
       <rect x="-1.61" y="-1.62" width="3.22" height=".82" fill="#fbf4d4"/>
@@ -53,6 +55,10 @@ export function PlanSymbol({p}:{p:Piece}) {
   </>;
   return <>
     <rect x={-w/2} y={-d/2} width={w} height={d} rx=".12" fill="#537381"/>
+    {p.suite && <>
+      <path d={`M-.65 ${d/2}H${-w/2}V${-d/2}H${w/2}V${d/2}H.65`} fill="none" stroke="#263d44" strokeWidth=".13"/>
+      <path d={`M-.65 ${d/2}H.65`} stroke="#2e7f72" strokeWidth=".06" strokeDasharray=".14 .09"/>
+    </>}
     <rect x={-.43*w} y={-.41*d} width={.86*w} height={d*.22} rx=".04" fill="#afcad0"/>
     <path d={`M-.16 ${d*.31}h.32l-.16 .16Z`} fill="#fff"/>
   </>;
@@ -64,9 +70,10 @@ const newPiece=(tool:Tool,x:number,z:number)=>fixture(tool,"fit-"+crypto.getRand
 const replace=(items:Piece[],piece:Piece)=>[...items.filter(p=>p.id!==piece.id),piece];
 
 export default function FloorEditor({site,title,close}:{site:number;title:string;close:()=>void}) {
-  const {office,employees}=useGameStore.getState();
+  const {office}=useGameStore.getState();
+  const employees=contributors(useGameStore.getState());
   const size=office.size,w=widths[size],d=w*.72;
-  const [initial]=useState(()=>furnish(size,corePieces(office,employees,site),office.floorPlans?.[site]??starterFurniture(size)));
+  const [initial]=useState(()=>furnishedFloor(office,employees,site));
   const [history,setHistory]=useState([initial]);
   const [cursor,setCursor]=useState(0);
   const [selected,select]=useState("");
@@ -172,7 +179,7 @@ export default function FloorEditor({site,title,close}:{site:number;title:string
           </button>;
         })}</div>
         <p>Drag from this tray or tap to place. Use the area buttons below the office to buy upgrades.</p>
-        <button className="restore-floor" onClick={()=>{commit(furnish(size,corePieces(office,employees,site),starterFurniture(size)));setReset(true);setTool(undefined);}}>Restore original layout</button>
+        <button className="restore-floor" onClick={()=>{commit(furnishedFloor(office,employees,site,true));setReset(true);setTool(undefined);}}>Restore original layout</button>
       </aside>
       <section>
         <div className="plan-bar">
@@ -204,6 +211,9 @@ export default function FloorEditor({site,title,close}:{site:number;title:string
             </pattern>
           </defs>
           <rect x={-w/2} y={-d/2} width={w} height={d} fill="url(#metre)"/>
+          {hallwaySpans(size).map(([x,z,width,length,across],i)=><rect key={i}
+            x={x-(across?length:width)/2} y={z-(across?width:length)/2} width={across?length:width} height={across?width:length}
+            fill="#9b7945" fillOpacity=".15" pointerEvents="none"/>)}
           {fixedAreas(size).map((r,i)=><rect key={i} x={r.x-r.w/2} y={r.z-r.d/2} width={r.w} height={r.d} fill="url(#reserved)"/>)}
           <text y={d/2-.36} textAnchor="middle" fontSize={w*.018} letterSpacing=".045" fontWeight="700" fill="#455b53">{site?"LIFTS  /  KEEP CLEAR":"ENTRANCE  /  KEEP CLEAR"}</text>
           {shown.map(p=><g key={p.id} transform={`translate(${p.x} ${p.z})`}

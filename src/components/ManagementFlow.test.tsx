@@ -1,6 +1,8 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import IntroScreen from "./IntroScreen";
+import GameScreen from "./GameScreen";
 import OneOnOne from "./OneOnOne";
 import InvestorMeeting from "./InvestorMeeting";
 import MarketView from "./MarketView";
@@ -9,6 +11,29 @@ import ProjectsPanel from "./ProjectsPanel";
 import EmployeesPanel from "./EmployeesPanel";
 import KeyboardShortcuts from "./KeyboardShortcuts";
 import { useGameStore, type Employee } from "../store/gameStore";
+import { contributors, founderId } from "../data/contributors";
+import { officeMoments } from "../store/teamStories";
+import { livePlans } from "../data/walkGrid";
+import { defaultFounder, startups } from "../data/founder";
+
+vi.mock("./OfficeView", () => ({ default: () => <div>Office</div> }));
+
+function typeField(selector: string, value: string) {
+  const input = container.querySelector<HTMLInputElement>(selector)!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(input,value);
+    input.dispatchEvent(new Event("input",{bubbles:true}));
+  });
+}
+function typeCompanyName(value: string) {
+  typeField("#company-name", value);
+}
+function selectOption(select: HTMLSelectElement, value: string) {
+  act(() => {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
 
 const employee: Employee = {
   id: "engineer-1",
@@ -33,6 +58,8 @@ function click(text: string) {
 }
 beforeEach(() => {
   localStorage.clear();
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   useGameStore.getState().initializeGame();
   Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
     configurable: true,
@@ -57,6 +84,108 @@ afterEach(() => {
 });
 
 describe("management workflows", () => {
+  it("previews a name before founding and lets players cancel replacing their save", () => {
+    localStorage.setItem("aiLabTycoon_settings", JSON.stringify({skipIntro:true}));
+    const start = vi.fn();
+    act(()=>root.render(<IntroScreen onNewGame={start} onContinue={vi.fn()} />));
+    click("Found a startup");
+    typeCompanyName("   ");
+    expect(button("Start company").disabled).toBe(true);
+    typeCompanyName("  Echo  Works ");
+    expect(container.querySelector(".company-sign")?.textContent).toBe("Echo Works");
+    click("Start company");
+    expect(start).toHaveBeenCalledWith("Echo Works", expect.objectContaining({ origin: "maker", name: "Alex Rivera" }));
+
+    useGameStore.getState().saveGame();
+    const original = localStorage.getItem("aiLabTycoonSave");
+    act(()=>root.render(<IntroScreen key="existing" onNewGame={start} onContinue={vi.fn()} />));
+    click("Found a startup");
+    typeCompanyName("New venture");
+    expect(button("Replace save").disabled).toBe(false);
+    click("Cancel");
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem("aiLabTycoonSave")).toBe(original);
+  });
+
+  it("starts a new company with a chosen portrait, university and mission", () => {
+    localStorage.setItem("aiLabTycoon_settings", JSON.stringify({ skipIntro: true }));
+    const start = vi.fn();
+    act(() => root.render(<IntroScreen onNewGame={start} onContinue={vi.fn()} />));
+    click("Found a startup");
+    typeCompanyName("Paper Plane");
+    typeField("#founder-name", "  ");
+    expect(button("Start company").disabled).toBe(true);
+    typeField("#founder-name", " Rae Lin ");
+    typeField("#founder-mission", "make school supplies affordable");
+    click("Next portraits");
+    click("Portrait 22");
+    click("Lab researcher");
+    selectOption(container.querySelector("#founder-network")!, "Stanford University");
+    click("Start company");
+    expect(start).toHaveBeenCalledWith("Paper Plane", {
+      name: "Rae Lin", portrait: "staff-22", mission: "make school supplies affordable",
+      origin: "academic", network: "Stanford University",
+    });
+  });
+
+  it("enrolls an existing company in the story and keeps the decision when editing the founder", async () => {
+    useGameStore.setState({ employees: [employee], daysPlayed: 20 });
+    await act(async () => root.render(<GameScreen />));
+    click("Founder story");
+    click("Lab researcher");
+    click("Begin my story");
+    click("Revive your thesis project");
+    expect(useGameStore.getState().researchPoints).toBe(8);
+    click("Next chapter");
+    expect(container.querySelector(".founder-story")?.textContent).toContain(employee.name);
+    click("Start a referral circle");
+    click("Back to the company");
+    click("Founder story");
+    expect(container.querySelector(".founder-story")?.textContent).toContain("30%");
+    click("Edit");
+    expect(container.querySelector<HTMLSelectElement>("#founder-network")!.disabled).toBe(true);
+    typeField("#founder-name", "Lee");
+    click("Save founder");
+    const { founder, daysPlayed } = useGameStore.getState();
+    expect(founder?.name).toBe("Lee");
+    expect(founder?.journal.map(entry => entry.choice)).toEqual(["past", "referrals"]);
+    expect(daysPlayed).toBe(20);
+  });
+
+  it("unlocks former coworkers at two launches and keeps their work history in check-ins", () => {
+    useGameStore.getState().initializeGame("NewCo", { ...defaultFounder, origin: "operator", network: startups[1] });
+    act(() => root.render(<><EmployeesPanel /><OneOnOne /></>));
+    click("Find talent");
+    const [role, pool] = container.querySelectorAll<HTMLSelectElement>(".recruit-search select");
+    expect(pool.querySelector<HTMLOptionElement>('[value="network"]')!.disabled).toBe(true);
+    expect(pool.querySelector<HTMLOptionElement>('[value="startup"]')!.disabled).toBe(true);
+    act(() => { useGameStore.setState({ totalProjectsCompleted: 2 }); });
+    expect(pool.querySelector<HTMLOptionElement>('[value="network"]')!.disabled).toBe(false);
+    selectOption(role, "designer");
+    selectOption(pool, "network");
+    expect(container.querySelector(".recruit-profile")?.textContent).toContain("15% off signing");
+    click("Hire ");
+    const person = useGameStore.getState().employees[0];
+    expect(person.role).toBe("designer");
+    expect(person.experience?.formerStartup).toBe(startups[1]);
+    click("Check in with");
+    expect(container.querySelector(".conversation")?.textContent).toContain(person.experience?.previousWork);
+  });
+
+  it("renames the active company from the game menu and sidebar", async () => {
+    await act(async()=>root.render(<GameScreen />));
+    click("Open game menu");
+    act(()=>container.querySelector<HTMLButtonElement>(".game-menu button")!.click());
+    typeCompanyName("Redwood");
+    click("Save name");
+    expect(container.querySelector(".brand bdi")?.textContent).toBe("Redwood");
+    expect(document.title).toContain("Redwood");
+    click("Rename company, Redwood");
+    typeCompanyName("Abandoned draft");
+    click("Cancel");
+    expect(useGameStore.getState().companyName).toBe("Redwood");
+  });
+
   it("opens a resignation notice, asks twice before departure, and leaves a record", () => {
     useGameStore.setState({ employees: [{ ...employee, portrait: 4, career: { strain: 100, grievance: "raise" } }], isPaused: false });
     useGameStore.getState().advanceDay();
@@ -69,6 +198,61 @@ describe("management workflows", () => {
     expect(useGameStore.getState().employees).toHaveLength(0);
     expect(container.textContent).toContain("Alex Chen left on day 2");
     expect(container.querySelector("dialog")).toBeNull();
+  });
+
+  it("gives a founder a day-one garage desk and lets them ship a solo project across a save", () => {
+    const game = useGameStore.getState;
+    game().initializeGame("Switchyard", defaultFounder);
+    const garage = livePlans(game().office, contributors(game()))[0];
+    expect(garage.filter(p => p.kind === "desk")).toHaveLength(4);
+    expect(garage.find(p => p.occupantId === founderId)?.name).toBe(defaultFounder.name);
+    expect(officeMoments(game())[0]).toMatchObject({ kind: "desk", ids: [founderId] });
+    vi.spyOn(Math, "random").mockReturnValue(.99);
+    act(() => root.render(<ProjectsPanel />));
+    click("New project");
+    click("Basic Chatbot");
+    click(defaultFounder.name);
+    click("Quick demo");
+    const forecast = Number(container.textContent?.match(/(\d+) days · [\d.]+\/10 quality/)?.[1]);
+    expect(forecast).toBeGreaterThan(0);
+    click("Start project");
+    act(() => { game().saveGame(); game().loadGame(); });
+    expect(game().projects[0].team).toEqual([founderId]);
+    expect(officeMoments(game())[0].title).toContain("Basic Chatbot");
+    act(() => {
+      if (game().isPaused) game().togglePause();
+      for (let day = 1; day < forecast; day++) game().advanceDay();
+    });
+    expect(game().projects).toHaveLength(1);
+    act(() => game().advanceDay());
+    expect(game().shippedProducts).toHaveLength(1);
+    expect(game().employees).toHaveLength(0);
+  });
+
+  it("pairs the founder with a hire and keeps the bond without duplicating the founder", () => {
+    const game = useGameStore.getState;
+    game().initializeGame("Switchyard", defaultFounder);
+    useGameStore.setState({employees: [employee], conversationId: employee.id});
+    act(() => root.render(<OneOnOne />));
+    expect(container.textContent).toContain(defaultFounder.name + " · Founder");
+    click("Pair up for a week");
+    act(() => { game().loadGame(); });
+    expect(game().employees).toHaveLength(1);
+    expect(game().employees[0].life?.bonds[founderId]).toBe(4);
+    expect(game().employees[0].life?.memories[0].text).toContain(defaultFounder.name);
+    expect(officeMoments(game())[0]).toMatchObject({kind:"pair", ids:[employee.id, founderId]});
+    expect(game().checkIn(founderId, "credit")).toBe(false);
+  });
+
+  it("keeps a founder's private office assigned after reloading the house", () => {
+    const game = useGameStore.getState;
+    game().initializeGame("Switchyard", defaultFounder);
+    useGameStore.setState({office:{...game().office, size:"house", installedUpgrades:[]}});
+    const plan = () => livePlans(game().office, contributors(game()))[0];
+    const edited = plan().map(p => p.kind === "private" ? {...p, ownerId:founderId} : p);
+    expect(game().saveFloor(0, edited)).toBe(true);
+    game().loadGame();
+    expect(plan().find(p => p.kind === "private")?.ownerId).toBe(founderId);
   });
 
   it("takes a new hire directly into planning and commits the chosen scope", () => {
@@ -198,7 +382,7 @@ describe("management workflows", () => {
 
   it("prevents hiring past the office capacity", () => {
     useGameStore.setState({
-      employees: Array.from({ length: 6 }, (_, i) => ({
+      employees: Array.from({ length: 8 }, (_, i) => ({
         ...employee,
         id: `e${i}`,
       })),
@@ -209,6 +393,23 @@ describe("management workflows", () => {
     expect(document.querySelector("dialog")?.textContent).toContain(
       "Your office is full",
     );
+  });
+  it("finds a specialist without cycling through unrelated roles and saves the hire immediately", () => {
+    act(() => root.render(<EmployeesPanel />));
+    expect(container.querySelector(".shortlist")?.textContent).toContain("researcher");
+    click("Find talent");
+    const filter = document.querySelector<HTMLSelectElement>("dialog select")!;
+    act(() => {
+      filter.value = 'researcher';
+      filter.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    click("Next candidate");
+    click("Hire ");
+    const state = useGameStore.getState();
+    expect(state.employees[0].role).toBe("researcher");
+    expect(state.employees[0].skills.research).toBeGreaterThanOrEqual(3);
+    act(() => { state.initializeGame(); state.loadGame(); });
+    expect(useGameStore.getState().employees[0].id).toBe(state.employees[0].id);
   });
   it("charges the displayed signing cost and adds the hired candidate", () => {
     vi.spyOn(Math, "random").mockReturnValue(0.3);

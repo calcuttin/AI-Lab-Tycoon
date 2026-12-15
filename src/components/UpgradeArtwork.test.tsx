@@ -55,7 +55,10 @@ describe('upgrade photographs', () => {
   it('inspects later-office upgrades and returns to the preserved 3D layout', async () => {
     useGameStore.setState({ office: { ...useGameStore.getState().office, size: 'medium', installedUpgrades: [{slotId:'server',upgradeId:'server_room',level:2}] } });
     await act(async () => root.render(<OfficeView />));
+    const layout = host.querySelector('[data-testid="3d-layout"]');
+    expect(layout).not.toBeNull();
     act(() => button('Server Room').click());
+    expect(host.querySelector('[data-testid="3d-layout"]')).toBe(layout);
     expect(host.querySelector('[aria-label="Server Room inspection"] img')?.getAttribute('src')).toContain('/server_room-1600.jpg');
     expect(host.querySelector('.hq-inspector')?.textContent).toContain('Level 2 / 3');
     act(() => button('Back to layout').click());

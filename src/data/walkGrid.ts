@@ -1,5 +1,6 @@
 import type { Employee, Office } from "../store/gameStore";
-import { corePieces, furnish, type FloorPlans, accessPoints, obstacles, placementError, widths, type Piece, type Point, type Rect } from "./floorPlan";
+import { starterFurniture, corePieces, furnish, type FloorPlans, accessPoints, obstacles, placementError, widths, type Piece, type Point, type Rect } from "./floorPlan";
+import { officeSites } from "./officeSites";
 import type { OfficeSizeId } from "./officeLayouts";
 
 // Grid coordinates are local metres on a single floor, including in a tower.
@@ -82,5 +83,33 @@ export function activePlans(office:Office,staff:Employee[]):FloorPlans | undefin
     if(!inspectPlan(office.size,items).error) plans[+floor]=items;
   }
   layouts.set(office,{key,plans});
+  return plans;
+}
+
+// Render, animate and edit the same floor, including leases with no saved edits.
+type Lease = Pick<Office,"size"|"installedUpgrades"|"assignments"|"floorPlans">;
+type Residents = Parameters<typeof corePieces>[1];
+export function furnishedFloor(office:Lease,staff:Residents,site:number,reset=false) {
+  const saved=reset?undefined:office.floorPlans?.[site];
+  const required=corePieces(reset?{...office,floorPlans:undefined}:office,staff,site);
+  return furnish(office.size,required,saved??starterFurniture(office.size,site));
+}
+
+export function leasePlans(office:Lease,staff:Residents,custom?:FloorPlans) {
+  const ids=officeSites(office.size).map(site=>site.id);
+  const plans:FloorPlans={};
+  for(const id of ids.length?ids:[0]){
+    plans[id]=custom?.[id]??furnishedFloor(office,staff,id,true);
+  }
+  return plans;
+}
+
+const live = new WeakMap<Office,{key:string;plans:FloorPlans}>();
+export function livePlans(office:Office,staff:Employee[]) {
+  const key=JSON.stringify(staff.map(e=>[e.id,e.name,e.role]));
+  const cached=live.get(office);
+  if(cached?.key===key)return cached.plans;
+  const plans=leasePlans(office,staff,activePlans(office,staff));
+  live.set(office,{key,plans});
   return plans;
 }

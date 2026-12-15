@@ -1,4 +1,4 @@
-import type { Rect } from "../data/floorPlan";
+import type { hallwaySpans, Rect } from "../data/floorPlan";
 import { walkGrid } from "../data/walkGrid";
 import * as THREE from "three";
 
@@ -18,11 +18,23 @@ export function officePaths(room: THREE.Group, width: number, depth: number) {
     };
   }
   const cost = new Uint8Array(cols * rows);
+  // Prefer a nearby hall over cutting through a workstation. Furniture
+  // and closed walls still take priority when the player moves a room.
+  const halls: ReturnType<typeof hallwaySpans> = room.userData.halls ?? [];
+  const floorCost = new Uint8Array(cols * rows);
+  if (halls.length) {
+    floorCost.fill(4);
+    for (const [x,z,w,d,across] of halls) {
+      const halfX = (across ? d : w)/2, halfZ = (across ? w : d)/2;
+      for (let j=Math.max(0,row(z-halfZ)); j<=Math.min(rows-1,row(z+halfZ)); j++)
+        floorCost.fill(0,j*cols+Math.max(0,column(x-halfX)),j*cols+Math.min(cols,column(x+halfX)+1));
+    }
+  }
   room.updateMatrixWorld(true);
   const local = room.matrixWorld.clone().invert();
   const bounds = new THREE.Box3();
   room.traverse(part => {
-    if (!(part instanceof THREE.Mesh)) return;
+    if (part.userData.exterior || !(part instanceof THREE.Mesh)) return;
     if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
     bounds.copy(part.geometry.boundingBox).applyMatrix4(part.matrixWorld).applyMatrix4(local);
     const { min, max } = bounds;
@@ -45,7 +57,7 @@ export function officePaths(room: THREE.Group, width: number, depth: number) {
       for (const step of steps) {
         const next = here + step;
         if (!allowed(here,next)) continue;
-        const length = dist[here] + (Math.abs(step) === cols || Math.abs(step) === 1 ? 10 : 14) + 10 * cost[next];
+        const length = dist[here] + (Math.abs(step) === cols || Math.abs(step) === 1 ? 10 : 14) + 10 * cost[next] + floorCost[next];
         if (length >= dist[next]) continue;
         previous[next] = here;
         dist[next] = length;

@@ -25,12 +25,12 @@ vi.mock("./components/IntroScreen", () => ({
     onIntroFinished,
   }: {
     forcePlay: boolean;
-    onNewGame: () => void;
+    onNewGame: (name: string) => void;
     onContinue: () => void;
     onIntroFinished: () => void;
   }) => (
     <>
-      <button onClick={forcePlay ? onIntroFinished : onNewGame}>
+      <button onClick={forcePlay ? onIntroFinished : () => onNewGame("Lime Street")}>
         {forcePlay ? "Finish replay" : "Start company"}
       </button>
       {!forcePlay && <button data-continue onClick={onContinue}>Continue</button>}
@@ -65,7 +65,7 @@ describe("founding a startup", () => {
     const video = host.querySelector("video")!;
     expect(video.src).toMatch(/\/intro\/founding\.mp4$/);
     expect(video.muted).toBe(true);
-    expect(localStorage.getItem("aiLabTycoonSave")).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("aiLabTycoonSave")!).companyName).toBe("Lime Street");
     act(() => vi.advanceTimersByTime(4000));
     expect(host.querySelector("[data-session]")).toBeNull();
     expect(useGameStore.getState().daysPlayed).toBe(0);

@@ -6,10 +6,12 @@ import type { Employee } from "../store/gameStore";
 import { portraitFeatures } from "../data/portraitFeatures";
 import { demeanor, type Feeling } from "./employeeActing";
 import { stageTeam } from "./routines";
+import { staffPortraitIds } from "../data/staffPortraits";
+import type { ModelPortrait } from "../data/founderLooks";
 import { appearance } from "../data/employeeIdentity";
 
 const origin = new Vector3();
-function build(id: string, tile?: number) {
+function build(id: string, tile?: ModelPortrait) {
   const assets = new OfficeObjects();
   const room = new Group();
   const actor = employeeModel(assets, room, id, tile);
@@ -54,6 +56,18 @@ it("fits each portrait to a single weighted, fully indexed character mesh", () =
   }
   expect(faceShapes.size).toBe(50);
   expect(styles.size).toBeGreaterThan(12);
+});
+
+it("builds an articulated founder in the typing pose for every photo in the picker", () => {
+  for (const photo of staffPortraitIds) {
+    const actor = build("founder", photo);
+    actor.pose("desk", 2, 1, 1, true, false, false);
+    actor.room.updateMatrixWorld();
+    expect(actor.position("fingers.L").y).toBeCloseTo(.91, 0);
+    expect(actor.mesh.geometry.attributes.position.array.every(Number.isFinite)).toBe(true);
+    expect(actor.mesh.geometry.attributes.color.array.every(Number.isFinite)).toBe(true);
+    actor.dispose();
+  }
 });
 
 it("supports original save identities, including hats, without loading portrait textures", () => {

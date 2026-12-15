@@ -36,6 +36,34 @@ describe('gameStore', () => {
     expect(isAchievementUnlocked('100k', useGameStore.getState())).toBe(true);
   });
 
+  it('keeps the player’s company name through moves, renames, saves and prestige', () => {
+    const game = useGameStore.getState;
+    game().initializeGame('  Lime   Street  ');
+    game().upgradeOfficeSize();
+    expect(game().companyName).toBe('Lime Street');
+    const money = game().money;
+    game().renameCompany('Echo & Co.');
+    game().renameCompany('   ');
+    game().renameCompany('x'.repeat(33));
+    expect(game().companyName).toBe('Echo & Co.');
+    game().initializeGame();
+    expect(game().loadGame()).toBe(true);
+    expect(game()).toMatchObject({ companyName: 'Echo & Co.', money, office: { size: 'house' } });
+    game().prestigeReset();
+    expect(game().companyName).toBe('Echo & Co.');
+  });
+
+  it('opens legacy saves without carrying over a different company’s name', () => {
+    const game = useGameStore.getState;
+    game().saveGame();
+    const legacy = JSON.parse(localStorage.getItem('aiLabTycoonSave')!);
+    delete legacy.companyName;
+    localStorage.setItem('aiLabTycoonSave', JSON.stringify(legacy));
+    game().initializeGame('Another startup');
+    expect(game().loadGame()).toBe(true);
+    expect(game().companyName).toBe('AI Lab');
+  });
+
   it('saves and loads core state', () => {
     useGameStore.setState({ money: 12345, reputation: 42 });
     useGameStore.getState().saveGame();

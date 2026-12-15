@@ -1,3 +1,4 @@
+import type { FounderProfile } from "../data/founder";
 import { useCallback, useEffect, useRef, useState } from "react";
 import OpeningFilm from "./OpeningFilm";
 import {
@@ -6,10 +7,10 @@ import {
   saveIntroSettings,
 } from "../intro/settings";
 import Icon from "./ui/Icon";
-import { Button, Modal } from "./ui/Primitives";
+import CompanyNameDialog from "./CompanyNameDialog";
 
 interface IntroScreenProps {
-  onNewGame: () => void;
+  onNewGame: (name: string, profile?: FounderProfile) => void;
   onContinue: () => void;
   forcePlay?: boolean;
   onIntroFinished?: () => void;
@@ -120,7 +121,7 @@ export default function IntroScreen({
           )}
           <button
             className={savedGameExists ? "film-control" : "film-start"}
-            onClick={() => savedGameExists ? setConfirmNew(true) : startGame(onNewGame)}
+            onClick={() => setConfirmNew(true)}
           >
             Found a startup <Icon name="arrow" />
           </button>
@@ -143,15 +144,11 @@ export default function IntroScreen({
         </label>
       </div>
       {confirmNew && (
-        <Modal title="Start a new company?" onClose={() => setConfirmNew(false)}>
-          <div className="modal-body">
-            <p>Starting over replaces your saved company. This can’t be undone.</p>
-            <div className="modal-actions">
-              <Button onClick={() => setConfirmNew(false)}>Cancel</Button>
-              <Button variant="danger" onClick={() => startGame(onNewGame)}>Replace save</Button>
-            </div>
-          </div>
-        </Modal>
+        <CompanyNameDialog replacing={savedGameExists} onClose={() => setConfirmNew(false)}
+          onConfirm={(name, profile) => {
+            setConfirmNew(false);
+            startGame(() => onNewGame(name, profile));
+          }} />
       )}
       <div className="valley-film__edge-label" aria-hidden="true">
         CALIFORNIA DREAMING. QUARTERLY REPORTING.

@@ -1,4 +1,5 @@
-import { officeLayouts, type OfficeLayout, type OfficeSizeId } from "../data/officeLayouts";
+import { defaultCompanyName } from "../data/company";
+import { companyLayouts, type OfficeLayout, type OfficeSizeId } from "../data/officeLayouts";
 import { officeStyles } from "../data/officeStyles";
 import { Button } from "./ui/Primitives";
 
@@ -20,10 +21,12 @@ function Building({ level }: {level: number}) {
   </svg>;
 }
 
-export default function OfficeJourney({size, launches, wins, deals, onExplore, onReplay}: {
+export default function OfficeJourney({size, companyName, launches, wins, deals, onExplore, onReplay}: {
+  companyName?: string;
   onReplay: (office: OfficeLayout) => void;
   size: OfficeSizeId; launches: number; wins: number; deals: number; onExplore: () => void;
 }) {
+  const officeLayouts = companyLayouts(companyName ?? defaultCompanyName);
   const index = officeLayouts.findIndex(l => l.id === size);
   const next = officeLayouts[index + 1];
   return (

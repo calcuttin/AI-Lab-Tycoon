@@ -163,3 +163,62 @@ it("keeps finish changes local and restores original materials without tinting a
   expect(cabinet.material).toBe(initial);
   palette.dispose();o.dispose(room);
 });
+
+it.each(["meeting","kitchen"] as const)("activates the built-in %s equipment only after entering the room",kind=>{
+  const piece={...fixture(kind,"suite",3,1),turn:3};
+  const {o,room,stations}=scene([piece]);
+  const team=stageTeam(o,room,18,12.96,new Map([["sam",{desk:o.group(room,-2,-1),working:true,standing:false}]]),stations);
+  const prop=stations.get(piece.id)!.getObjectByName(kind==="meeting"?"Presentation":"Faucet stream")!;
+  team.plan([{kind,slotId:piece.id,ids:["sam"],title:"",line:""}]);
+  const end=team.trips.get("sam")!.duration;
+  team.tick(end/2);
+  o.tick(end/2);
+  expect(prop.visible).toBe(false);
+  const active=Math.ceil(end/6)*6+.3;
+  team.tick(active);
+  o.tick(active);
+  expect(prop.visible).toBe(true);
+  if(kind==="kitchen"){
+    const target=localPoint(piece,.426,-.513);
+    const {position}=team.actors.get("sam")!.group;
+    expect(position.x).toBeCloseTo(target.x);
+    expect(position.z).toBeCloseTo(target.z);
+  }
+  team.tick(active+4);
+  team.plan([]);
+  team.tick(active+6);
+  o.tick(active+6);
+  expect(prop.visible).toBe(false);
+  o.dispose(room);
+});
+
+it("prefers an adjacent hallway over cutting between workstations", () => {
+  const room = new Group();
+  room.userData.halls = [[0, 0, 1.2, 14, true]];
+  const path = officePaths(room,18,12.96)(new Vector3(-6,.05,1.4),new Vector3(6,.05,1.4));
+  expect(Math.abs(path.getPointAt(.5).z)).toBeLessThan(.8);
+});
+
+it("builds one common partition between neighboring suites",()=>{
+  const {o,room}=scene([fixture("meeting","meeting",-1.75,0),fixture("kitchen","kitchen",1.75,0)]);
+  expect(room.getObjectsByProperty("name","Room partition")).toHaveLength(3);
+  o.dispose(room);
+});
+
+it("walks both directions down the available hallway during an automatic break",()=>{
+  const {o,room,stations}=scene([]);
+  room.userData.halls=[[2,0,2,9]];
+  const desk=o.group(room,-3,-3);
+  const team=stageTeam(o,room,18,12.96,new Map([["sam",{desk,working:true,standing:false}]]),stations);
+  const actor=team.actors.get("sam")!.group;
+  team.plan([{kind:"walk",title:"Walking",line:"",ids:["sam"]}],true);
+  const z=[];
+  for(let t=0;t<16;t+=.25) {
+    team.tick(t);
+    expect(actor.position.x).toBeCloseTo(2,1);
+    z.push(actor.position.z);
+  }
+  expect(Math.max(...z)).toBeGreaterThan(3.5);
+  expect(Math.min(...z)).toBeLessThan(-3.5);
+  o.dispose(room);
+});

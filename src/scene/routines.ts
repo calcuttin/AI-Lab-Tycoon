@@ -1,22 +1,42 @@
+import type { ModelPortrait } from "../data/founderLooks";
 import * as THREE from "three";
-import { roomSeats } from "../data/floorPlan";
-import type { Activity, Moment } from "../store/teamStories";
+import { equipmentStops, roomSeats, type hallwaySpans } from "../data/floorPlan";
+import type { Activity, Moment, CampusBreak } from "../store/teamStories";
 import { identitySeed } from "../data/employeeIdentity";
 import type { Demeanor } from "./employeeActing";
 import { employeeModel } from "./employeeModel";
 import type { OfficeObjects } from "./officeObjects";
-import type { Transit } from "./transit";
+import type { Passenger, Phase, Transit } from "./transit";
 import { officePaths } from "./officePaths";
 
 const pi = Math.PI;
 const { smoothstep, lerp } = THREE.MathUtils;
-export type Seat = { portrait?: number; desk: THREE.Group; chair?: THREE.Group; standing: boolean; working: boolean };
+export type JourneyStatus = {
+  id:string; phase:Phase | "Getting ready" | "Visiting" | "Waiting for host" | "In meeting";
+  outside?:CampusBreak; shuttle?:boolean; from?:string; to:string; host?:string; riders?:string[]; meeting?:string;
+};
+export type Seat = { portrait?: ModelPortrait; desk: THREE.Group; chair?: THREE.Group; standing: boolean; working: boolean };
 type Spot = { position: THREE.Vector3; angle: number; scale: number; seated: boolean };
-type Lane = { speed: number; center: number; length: number };
-type Destination = Spot & { partner?: string; cue?: number; slotId?: string; kind: Activity; side: number; lane?: Lane };
+type Lane = { speed: number; path: THREE.CatmullRomCurve3; length: number };
+type Destination = Spot & { attendees?:string[]; partner?: string; cue?: number; slotId?: string; kind: Activity; side: number; lane?: Lane };
 
-function station(kind: Activity, side: number, paired: boolean): [number, number, number, number, boolean] {
+function station(kind: Activity, side: number, paired: boolean, upgrade?:string): [number, number, number, number, boolean] {
   // X, Z, yaw, elevation and whether the furnishing supports a seated pose.
+  const stops=equipmentStops(upgrade);
+  const stop=stops[side===1?1:0]??stops[0];
+  switch(upgrade) {
+    case "gym_corner": return [0,.264,pi,.338,true];
+    case "nap_corner": return [-.588,.286,.241,-.014,true];
+    case "meeting_booth":
+    case "conference_room": return [...stop,pi+(paired?side*.51:0),.072,true];
+    case "game_corner": return [...stop,-side*pi/2,.05,false];
+    case "it_closet":
+    case "server_room": return [...stop,pi,.05,false];
+    case "exec_office": return [...stop,0,.077,true];
+    case "reception_desk":
+    case "lobby": return [...stop,0,.05,false];
+    case "full_kitchen": if(!paired)return [.426,.707,pi,.05,false];
+  }
   switch (kind) {
     case "gym": return [0, 0.19, pi, 0.21, false];
     case "quiet": return [0.3, 0.2, -0.4, -0.33, true];
@@ -39,6 +59,11 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
     return floor.userData.reachablePoint?.(position) ?? position;
   }
   const actors = new Map<string, ReturnType<typeof employeeModel>>();
+  // Routes and actors share the team's local coordinates, even when an
+  // independently simulated suite is offset from the player's origin.
+  function localPoint(group:THREE.Group,point:THREE.Vector3){
+    return room.worldToLocal(group.localToWorld(point));
+  }
   const homes = new Map<string, Spot>();
   const balls = new Map<string, THREE.Mesh>();
   for (const [slot, area] of areas) {
@@ -49,7 +74,7 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
   }
   for (const [id, seat] of seats) {
     const { desk, standing } = seat;
-    const position = desk.localToWorld(new THREE.Vector3(0, standing ? 0.05 : 0, 0.84));
+    const position = localPoint(desk,new THREE.Vector3(0, standing ? 0.05 : 0, 0.84));
     const scale = desk.getWorldScale(new THREE.Vector3()).x;
     homes.set(id, { position, angle: pi + new THREE.Euler().setFromQuaternion(desk.getWorldQuaternion(new THREE.Quaternion()),"YXZ").y, seated: !standing, scale });
     actors.set(id, employeeModel(o, room, id, seat.portrait));
@@ -62,8 +87,30 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
     sitting: number; scale: number; angle: number; custom?: boolean }>();
 
   let latest: Moment[] = [];
+  const lastBreak=new Map<string,number>();
   const pending = new Map<string, number>();
-  const visits = new Map<string, {site:number; until?:number; host?:string}>();
+  const visits = new Map<string, {site:number; until?:number; host?:string; automatic?:boolean}>();
+
+  // Use the floor's actual passageways for walking breaks. A moved wall or
+  // cabinet can interrupt a corridor, so route these walks just like visits.
+  const lanes=new Map<THREE.Group,THREE.CatmullRomCurve3[]>();
+  function corridor(home: Spot, index:number) {
+    const floor=transit?.at(home.position).room ?? room;
+    const halls: ReturnType<typeof hallwaySpans> = floor.userData.halls ?? [];
+    const [x,z,,length,across]=halls[index] ?? halls[0] ?? [0,depth/2-.52,1,width-1.4,true];
+    const walks=lanes.get(floor)??[];
+    lanes.set(floor,walks);
+    if(!walks[index]) {
+      function end(sign:number) {
+        const reach=sign*(length/2-Math.min(1.3,length*.09));
+        const target=new THREE.Vector3(x+(across?reach:0),.07,z+(across?0:reach));
+        if(transit)target.add(floor.position);
+        return accessible(target);
+      }
+      walks[index]=route(end(-1),end(1));
+    }
+    return walks[index];
+  }
 
   function plan(moments: Moment[], immediate = false) {
     latest = moments;
@@ -72,34 +119,82 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
     // and the group has had time together, even across a schedule change.
     const reserved=new Set<string>();
     for(const [id,d] of destinations) {
-      if(d.slotId && areas.get(d.slotId)?.userData.fixture && (trips.has(id)||pending.has(id))) reserved.add(d.slotId);
+      if(d.slotId && (trips.get(id)?.custom || trips.get(id)?.journey || pending.has(id))) reserved.add(d.slotId);
+    }
+    // A scheduled desk review uses the same booked ride as a manual visit.
+    // Keep the host available until the guest has actually had time to sit
+    // with them, even if the game clock outruns a busy lift.
+    const booked=new Set<string>();
+    const occupiedOutdoors=new Set<string>();
+    for(const [id,{journey}] of trips)if(journey?.outside){
+      booked.add(id);
+      occupiedOutdoors.add(journey.source.wing+journey.outside);
+    }
+    for(const [guest,visit] of visits){
+      booked.add(guest);
+      if(visit.host)booked.add(visit.host);
+    }
+    if(!immediate && transit)for(const {visitSite,ids:[host,guest]} of moments){
+      if(!visitSite || booked.has(host) || booked.has(guest) || !homes.has(host) || !homes.has(guest))continue;
+      visits.set(guest,{site:visitSite,host,automatic:true,until:clock+8});
+      booked.add(host);
+      booked.add(guest);
     }
     const calls: Moment[] = [];
     for (const [guest, visit] of visits) {
       if (visit.host) calls.push({ kind:"pair", ids:[visit.host, guest], title:"Desk visit", line:"" });
     }
-    const walkers = moments.filter(m => m.kind === "walk");
-    for (const moment of [...moments,...calls]) {
+    const local=booked.size?moments.filter(m=>!m.ids.some(id=>booked.has(id))):moments;
+    const walkers = local.filter(m => m.kind === "walk");
+    const gathering=new Set<string>();
+    const departures=new Map<string,CampusBreak>();
+    for (const moment of [...local,...calls]) {
       const { kind, ids, slotId } = moment;
-      if(slotId && reserved.has(slotId) && !immediate) continue;
-      const cue = ids.length === 2 ? identitySeed(ids.join("/")) % 1009 / 93 : undefined;
+      if(moment.outside){
+        const {activity,round}=moment.outside;
+        const home=homes.get(ids[0]);
+        const floor=home && transit?.at(home.position);
+        if(!immediate && floor && !occupiedOutdoors.has(floor.site.wing+activity) &&
+          ids.every(id=>homes.has(id) && transit?.at(homes.get(id)!.position)===floor && lastBreak.get(id)!==round &&
+          !trips.has(id) && !pending.has(id) && destinations.get(id)?.kind==="desk")){
+          for(const id of ids){
+            departures.set(id,activity);
+            lastBreak.set(id,round);
+          }
+        }
+        continue;
+      }
+      if(slotId && reserved.has(slotId) && !immediate)continue;
+      // Nobody leaves alone if a teammate is finishing a previous activity.
+      if(!immediate && moment.teamMeeting && ids.some(id=>trips.has(id) || pending.has(id) || reserved.has(destinations.get(id)?.slotId??""))){
+        for(const id of ids)gathering.add(id);
+        continue;
+      }
+      const cue = ids.length >= 2 ? identitySeed(ids.join("/")) % 1009 / 93 : undefined;
       const area = slotId && areas.get(slotId);
       ids.forEach((id, i) => {
         const home = homes.get(id);
         if (!home) return;
-        const side = i === 0 ? -1 : 1;
-        const partner = ids.length === 2 ? ids[1 - i] : undefined;
+        const side = moment.teamMeeting ? (i<2?-1:1) : i===0?-1:1;
+        const partner = moment.teamMeeting ? ids[(i+2)%4] : ids.length===2 ? ids[1-i] : undefined;
         if (area) {
           const fixture=area.userData.fixture;
+          if(moment.teamMeeting){
+            const [x,z]=(fixture==="meeting"?roomSeats("meeting"):equipmentStops("conference_room"))[i];
+            const position=localPoint(area,new THREE.Vector3(x,fixture==="meeting"?.09:.072,z));
+            const angle=area.rotation.y+(z>0?pi:0)+Math.sign(x*z)*.17;
+            next.set(id,{position,angle,scale:area.scale.x,seated:true,slotId,kind,side,partner,cue,attendees:ids});
+            return;
+          }
           const [sx,sz]=roomSeats(fixture)[i] ?? [0,0];
           const [x, z, angle, y, seated] = fixture==="private" ? [sx,sz,pi,.09,true] as const
-            : fixture==="kitchen" ? [sx,sz,partner?-side*1.97:pi,.09,false] as const
+            : fixture==="kitchen" ? (partner ? [sx,sz,-side*1.97,.09,false] as const : [.426,-.513,pi,.09,false] as const)
             : fixture==="lounge" ? [sx,sz,partner?-side*.53:0,.145,true] as const
             : fixture==="meeting" ? [sx,sz,pi+side*.51,.09,true] as const
             : slotId==="garage-sofa" ? [.41,-.23,-.13,.055,true] as const
             : fixture==="sofa" ? [.24,.04,.1,.055,true] as const
-            : area.userData.fixture==="board" ? [0,.32,pi,.05,false] as const : station(kind, side, ids.length > 1);
-          const position = area.localToWorld(new THREE.Vector3(x, y, z));
+            : area.userData.fixture==="board" ? [0,.32,pi,.05,false] as const : station(kind, side, ids.length > 1,area.userData.upgrade);
+          const position = localPoint(area,new THREE.Vector3(area.userData.beltX ?? x, y, z));
           next.set(id, { partner, cue, slotId, position, angle: angle + area.rotation.y, scale: area.scale.x, seated, kind, side });
         } else if (kind === "pair") {
           const host = homes.get(ids[0])!;
@@ -120,18 +215,24 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
           next.set(id, { ...host, partner, cue, position, angle: rotation + (i ? -facing * 1.87 : facing * 1.28),
             seated: !i && host.seated, kind, side });
         } else if (kind === "walk") {
-          const origin = transit?.at(home.position).room.position ?? new THREE.Vector3();
-          const center = origin.x + (walkers.length === 1 ? 0 : (walkers.indexOf(moment) ? 1 : -1) * width * 0.245);
-          const length = (width - 2.7) / walkers.length;
-          next.set(id, { position: new THREE.Vector3(center, origin.y + 0.07, depth / 2 - 0.45), angle: pi / 2,
-            seated: false, scale: 1, lane: { center, length, speed: 1.13 * (expressions.get(id)?.pace ?? 1) }, kind, side });
+          const path=corridor(home,walkers.indexOf(moment)%2);
+          const length=path.getLength();
+          if(length<.8)return;
+          const start=path.getPointAt(.2);
+          const facing=path.getTangentAt(.2);
+          next.set(id, { position:start, angle:Math.atan2(facing.x,facing.z),
+            seated: false, scale: 1, lane: { path, length, speed: 1.13 * (expressions.get(id)?.pace ?? 1) }, kind, side });
         }
       });
     }
+    const passengers:Passenger[]=[];
     for (const [id, actor] of actors) {
+      if(gathering.has(id))continue;
       // A new day can change the plan while a rider is between floors.
       // Finish the booked journey before taking the latest instruction.
       const ongoing=trips.get(id);
+      const currentSlot=destinations.get(id)?.slotId;
+      if (!immediate && currentSlot && reserved.has(currentSlot)) continue;
       if (ongoing?.journey || ongoing?.custom && !immediate || pending.has(id)) continue;
       const visit = visits.get(id);
       const floor = transit?.floors.find(f => f.site.id === visit?.site);
@@ -141,13 +242,14 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
       }
       const prior = destinations.get(id);
       const dest = next.get(id) ?? { ...homes.get(id)!, kind: "desk", side: 1 };
-      if (prior && prior.kind === dest.kind && prior.partner === dest.partner &&
+      const outside=departures.get(id);
+      if (!outside && prior && prior.kind === dest.kind && prior.partner === dest.partner && prior.slotId === dest.slotId &&
           prior.position.equals(dest.position) && prior.angle === dest.angle) continue;
       destinations.set(id, dest);
       turns.delete(id);
       if (prior && !immediate && prior.position.equals(dest.position) && prior.angle !== dest.angle)
         turns.set(id, { start: clock, from: actor.group.rotation.y });
-      if (!prior || immediate || prior.position.equals(dest.position)) {
+      if (!prior || immediate || !outside && prior.position.equals(dest.position)) {
         trips.delete(id);
         actor.group.position.copy(dest.position);
         actor.group.rotation.y = dest.angle;
@@ -155,18 +257,27 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
         continue;
       }
       const speed = 1.65 * (expressions.get(id)?.pace ?? 1);
-      const journey = transit?.journey(actor.group.position,dest.position,clock,speed);
-      const path = journey ? undefined : route(actor.group.position, dest.position);
-      const custom = !!(transit?.at(dest.position).room ?? room).userData.solids;
-      const duration = journey?.duration ?? Math.min(custom ? Infinity : 6.2, path!.getLength() / speed) + .85;
-      if (visit) visit.until = clock + duration + 4;
-      trips.set(id, { path, journey, start: clock, duration, custom,
-        scale: actor.group.scale.x, sitting: Number(prior.seated), angle: actor.group.rotation.y });
+      passengers.push({id,from:actor.group.position,to:dest.position,speed,outside,shuttle:visit?.automatic});
+      trips.set(id, {start:clock,duration:0,scale:actor.group.scale.x,
+        sitting:Number(prior.seated),angle:actor.group.rotation.y});
+    }
+    const routes=transit?.journeys(passengers,clock);
+    for(const {id,from,to,speed} of passengers){
+      const trip=trips.get(id)!;
+      trip.journey=routes?.get(id);
+      trip.custom=!!(transit?.at(to).room??room).userData.solids;
+      if(trip.journey)trip.duration=trip.journey.duration;
+      else{
+        trip.path=route(from,to);
+        trip.duration=Math.min(trip.custom?Infinity:6.2,trip.path.getLength()/speed)+.85;
+      }
+      const visit=visits.get(id);
+      if(visit)visit.until=clock+trip.duration+(visit.automatic?8:4);
     }
     tick(clock);
   }
 
-  function tick(t: number) {
+  function tick(t: number, idleTime=0) {
     clock = t;
     transit?.tick(t);
     let reschedule = false;
@@ -175,8 +286,13 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
       reschedule = true;
     }
     for (const [id,visit] of visits) if (visit.until && t >= visit.until) {
+      if(visit.automatic && latest.some(m=>m.visitSite===visit.site && m.ids[1]===id && m.ids[0]===visit.host))continue;
       visits.delete(id);
       reschedule = true;
+    }
+    for(const area of areas.values()){
+      area.userData.inUse=false;
+      area.userData.rinsing=false;
     }
     for (const [id, actor] of actors) {
       const dest = destinations.get(id)!;
@@ -185,6 +301,7 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
       let sitting = Number(dest.seated);
       let moving = false;
       let gait = 1;
+      let seatedPhase:Phase|undefined;
       if (trip && t - trip.start < trip.duration) {
         const elapsed = t - trip.start;
         const ending = smoothstep(elapsed, trip.duration - 0.42, trip.duration);
@@ -192,6 +309,10 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
         const fraction = THREE.MathUtils.clamp((elapsed - 0.42) / (trip.duration - 0.84), 0, 1);
         sitting = trip.sitting * (1 - starting) + sitting * ending;
         const leg = trip.journey?.sample(t);
+        if(leg?.seated!==undefined){
+          sitting=leg.seated;
+          if(sitting>.83)seatedPhase=leg.phase;
+        }
         const tangent = trip.path?.getTangentAt(fraction);
         const direction = leg?.angle ?? Math.atan2(tangent!.x, tangent!.z);
         group.rotation.y = direction + shortTurn(direction, trip.angle) * (1 - starting)
@@ -203,12 +324,21 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
       } else {
         if (trip?.journey || trip?.custom) {
           const partnerTrip=dest.partner && trips.get(dest.partner);
-          const together=dest.slotId && dest.partner && areas.get(dest.slotId)?.userData.fixture
+          const together=dest.slotId && dest.partner
             && destinations.get(dest.partner)?.slotId===dest.slotId;
           const arrival=together && partnerTrip ? Math.max(t,partnerTrip.start+partnerTrip.duration) : t;
-          const until=arrival + (visits.has(id) ? .1 : together ? 4 : 2.5);
-          pending.set(id,until);
-          if(together && dest.partner) pending.set(dest.partner,until);
+          if(dest.attendees) {
+            // Reserve every chair through the final arrival and a full review.
+            const until=Math.max(...dest.attendees.map(person=>{
+              const leg=trips.get(person);
+              return leg ? leg.start+leg.duration : t;
+            }))+12;
+            for(const person of dest.attendees)pending.set(person,until);
+          }else{
+            const until=arrival + (visits.has(id) ? .1 : together ? 4 : 2.5);
+            pending.set(id,until);
+            if(together && dest.partner) pending.set(dest.partner,until);
+          }
         }
         if (trip) trips.delete(id);
         group.position.copy(dest.position);
@@ -221,10 +351,15 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
           if (weight === 1) turns.delete(id);
         }
         if (dest.lane) {
-          const { center, length, speed } = dest.lane;
-          const phase = (t - (group.userData.entered ??= t)) * speed / length;
-          group.position.x = center + length * Math.asin(Math.sin(phase * pi)) / pi;
-          group.rotation.y = pi / 2 * THREE.MathUtils.clamp(Math.cos(phase * pi) * 6, -1, 1);
+          const { path, length, speed } = dest.lane;
+          const phase = (.2 + (t - (group.userData.entered ??= t)) * speed / length)%2;
+          const u=1-Math.abs(1-phase);
+          const facing=path.getTangentAt(u);
+          group.position.copy(path.getPointAt(u));
+          const turn=Math.min(.18,.23/length);
+          const direction=phase<1 ? 0 : pi;
+          const yaw=direction+pi*(smoothstep(u,1-turn,1)-smoothstep(turn-u,0,turn))*.5*(phase<1?1:-1);
+          group.rotation.y = Math.atan2(facing.x,facing.z)+yaw;
         } else group.userData.entered = undefined;
       }
       const seat = seats.get(id)!;
@@ -237,7 +372,8 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
       const partner = dest.partner && destinations.get(dest.partner);
       let pitch, yaw;
       const arrival = dest.partner && trips.get(dest.partner);
-      const waiting = (!!arrival && t < arrival.start + arrival.duration) || (!!partner && partner.partner !== id);
+      const waiting = dest.attendees ? dest.attendees.some(person=>trips.has(person))
+        : (!!arrival && t < arrival.start + arrival.duration) || (!!partner && partner.partner !== id);
       if (partner && dest.partner && !waiting && partner.partner === id) {
         const dx = partner.position.x - dest.position.x;
         const dz = partner.position.z - dest.position.z;
@@ -245,8 +381,19 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
         pitch = Math.atan2(dy, Math.hypot(dx, dz));
         yaw = THREE.MathUtils.clamp(shortTurn(dest.angle, Math.atan2(dx, dz)), -.62, .62);
       }
-      actor.pose(waiting ? "desk" : dest.kind, t, sitting, dest.side, seat.working && !waiting && !visits.has(id),
-        moving, mood?.tired ?? false, gait, !!partner, { demeanor: mood, cue: dest.cue, pitch, yaw, fixture: dest.slotId ? areas.get(dest.slotId)?.userData.fixture : undefined });
+      const stationArea=dest.slotId ? areas.get(dest.slotId) : undefined;
+      const rinsing=dest.kind==="kitchen" && (stationArea?.userData.upgrade==="full_kitchen" || stationArea?.userData.fixture==="kitchen") && !dest.partner && !moving;
+      if(stationArea && !moving){
+        stationArea.userData.inUse=true;
+        stationArea.userData.rinsing=rinsing;
+      }
+      const footRest=stationArea?.userData.upgrade==="nap_corner" && !moving ? .093 : 0;
+      if(seatedPhase==="Lunch outside" || seatedPhase==="Bench break"){
+        const side=trip!.journey!.riders.indexOf(id)===0?-1:1;
+        actor.pose("pair",t,sitting,side,false,false,false,0,true,
+          {demeanor:mood,yaw:side*.53,cue:trip!.start,lunch:seatedPhase==="Lunch outside"});
+      }else actor.pose(waiting ? "desk" : dest.kind, t+(dest.kind==="desk" && !moving?idleTime:0), sitting, dest.side, seat.working && !waiting && !visits.has(id),
+        moving, mood?.tired ?? false, gait, !!partner, { demeanor: mood, cue: dest.cue, pitch, yaw, rinsing, footRest, fixture: stationArea?.userData.fixture, cycling: stationArea?.userData.upgrade==="gym_corner" });
     }
     if (reschedule) return plan(latest);
     for (const [slotId, ball] of balls) {
@@ -258,8 +405,37 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
         0.14 * Math.sin(t * 2));
     }
   }
+  // A reservation can precede departure while someone finishes a local
+  // task. Report what the actor is doing, even as the schedule changes.
+  function journeys():JourneyStatus[] {
+    if(!transit)return [];
+    const entries:JourneyStatus[]=[];
+    for(const [id,{journey}] of trips)if(journey)entries.push({
+      id,phase:journey.sample(clock).phase,from:journey.outside?undefined:journey.source.code,
+      to:journey.target.code,outside:journey.outside,shuttle:journey.shuttle,
+      host:visits.get(id)?.host,riders:journey.riders.length>1?journey.riders:undefined,
+      meeting:destinations.get(id)?.attendees ? destinations.get(id)?.slotId : undefined,
+    });
+    for(const [id,dest] of destinations) {
+      if(!dest.attendees || dest.attendees.indexOf(id)>=2 || trips.has(id))continue;
+      const waiting=dest.attendees.some(person=>trips.has(person));
+      entries.push({id,phase:waiting?"Waiting for group":"In meeting",to:transit.at(dest.position).site.code,
+        riders:dest.attendees.slice(0,2),meeting:dest.slotId});
+    }
+    for(const [id,{site,host}] of visits) {
+      if(trips.get(id)?.journey)continue;
+      const here=transit.at(actors.get(id)!.group.position).site;
+      const there=transit.floors.find(f=>f.site.id===site)!.site;
+      const ready=here.id===site && (!host || destinations.get(id)?.partner===host);
+      const waiting=host && (trips.has(host) || destinations.get(host)?.partner!==id);
+      entries.push({id,host,from:here===there ? undefined : here.code,to:there.code,
+        phase:!ready ? "Getting ready" : trips.has(id) ? "Walking" : waiting ? "Waiting for host" : "Visiting"});
+    }
+    return entries;
+  }
+
   plan([], true);
-  return { actors, plan, tick, trips,
+  return { actors, plan, tick, trips, journeys,
     visit(id:string,site:number) {
       if (!actors.has(id) || !transit?.floors.some(f=>f.site.id===site) || visits.has(id)) return;
       const hosts = new Set([...visits.values()].map(v=>v.host));

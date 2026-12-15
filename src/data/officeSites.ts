@@ -57,15 +57,26 @@ export function siteSlots(size: OfficeSizeId): UpgradeSlot[] {
 export function seatPlan<T extends { role?: Employee["role"] }>(staff: T[], desks: UpgradeSlot[], assignments: Assignments = {}) {
   const zones = desks.map(() => [] as T[]);
   if (!desks.length) return zones;
+  // At most four columns by three rows fit comfortably in a tower studio.
+  // Seat assigned departments first, then use the closest bank with space.
+  const limit = desks[0].site ? Math.max(12, Math.ceil(staff.length/desks.length)) : Infinity;
+  const overflow: { person:T; preferred:number }[] = [];
   const automatic: T[] = [];
   for (const person of staff) {
     const id = person.role && assignments[person.role];
     const index = desks.findIndex(slot => slot.id === id);
     if (index < 0) automatic.push(person);
-    else zones[index].push(person);
+    else if (zones[index].length < limit) zones[index].push(person);
+    else overflow.push({person, preferred:index});
   }
   const order = desks.map((_, i) => i);
   if (desks[0]?.site) order.sort((a,b) => a%2 - b%2);
+  for (const {person, preferred} of overflow) {
+    const distance = (i:number) => Math.abs(desks[i].site! - desks[preferred].site!);
+    const nearby = order.filter(i => zones[i].length < limit)
+      .reduce((a,b) => distance(a) <= distance(b) ? a : b);
+    zones[nearby].push(person);
+  }
   for (const person of automatic) {
     const index = order.reduce((a,b) => zones[b].length < zones[a].length ? b : a);
     zones[index].push(person);

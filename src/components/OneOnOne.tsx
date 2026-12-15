@@ -1,3 +1,6 @@
+import { useContributors } from "../hooks/useContributors";
+import { founderId } from "../data/contributors";
+import Background from "./Background";
 import { useState } from "react";
 import { useGameStore } from "../store/gameStore";
 import { checkInWait, firstName, lifeOf, pairingAvailable, personalGoal, personality, thought } from "../store/teamStories";
@@ -10,6 +13,8 @@ import "./people.css";
 
 export default function OneOnOne() {
   const staff = useGameStore(s => s.employees);
+  const team = useContributors();
+  const founder = team.find(p => p.id === founderId);
   const day = useGameStore(s => s.daysPlayed);
   const jobs = useGameStore(s => s.projects);
   const id = useGameStore(s => s.conversationId);
@@ -22,8 +27,8 @@ export default function OneOnOne() {
   const profile = personality(e);
   const next = (life.checkIn?.day ?? -Infinity) + checkInWait;
   const peers = staff.filter(p => p !== e).sort((a, b) => (life.bonds[b.id] ?? 0) - (life.bonds[a.id] ?? 0));
-  const free = pairingAvailable(staff, day);
-  const options = free.includes(e) ? peers.filter(p => free.includes(p)) : [];
+  const free = pairingAvailable(team, day);
+  const options = free.includes(e) ? [...peers, ...(founder ? [founder] : [])].filter(p => free.includes(p)) : [];
   const peer = options.find(p => p.id === peerId) ?? options[0];
   const job = jobs.find(p => p.team.includes(e.id));
   const friends = peers.filter(p => life.bonds[p.id] >= 6);
@@ -38,6 +43,7 @@ export default function OneOnOne() {
           <div>
             <strong>{profile.name} · {jobTitle(e)}</strong>
             <p>{profile.bio}</p>
+            <Background person={e} details />
             <small>{[...(e.traits ?? []), job?.name, life.joined !== undefined ? "Joined day " + (life.joined + 1) : null].filter(Boolean).join(" · ")}</small>
           </div>
         </header>
@@ -64,10 +70,10 @@ export default function OneOnOne() {
           </div>
           {peer && <div className="pair-choice">
             <select aria-label="Choose a teammate" value={peer.id} onChange={event => setPeer(event.target.value)}>
-              {options.map(p => <option key={p.id} value={p.id}>{p.name} · {p.role}</option>)}
+              {options.map(p => <option key={p.id} value={p.id}>{p.name} · {p.id === founderId ? "Founder" : p.role}</option>)}
             </select>
             <button onClick={() => check(e.id, "introduce", peer.id)}>
-              <strong>Pair up for a week</strong><small>+4 bond · +2 morale each</small>
+              <strong>Pair up for a week</strong><small>+4 bond · +2 morale{peer.id !== founderId && " each"}</small>
             </button>
           </div>}
         </section> : <div className="checkin-note">
@@ -76,6 +82,7 @@ export default function OneOnOne() {
         </div>}
         <section>
           <div className="people-heading">Working relationships</div>
+          {founder && <p>{founder.name} · Founder · {Math.floor(life.bonds[founderId] ?? 0)}/100 bond</p>}
           {peers.length ? <div className="ties">
             {peers.slice(0, Math.max(2, Math.min(4, friends.length))).map(p => {
               const strength = life.bonds[p.id] ?? 0;
@@ -84,7 +91,7 @@ export default function OneOnOne() {
                 <span>{p.name}<small>{e.career?.dispute === p.id ? "In conflict" : strength >= 20 ? "Friend" : strength >= 6 ? "Trusted collaborator" : "Getting acquainted"} · {Math.floor(strength)}/100</small></span>
               </button>;
             })}
-          </div> : <p>{firstName(e)} is your first hire. A second teammate opens up pair work.</p>}
+          </div> : !founder && <p>{firstName(e)} is your first hire. A second teammate opens up pair work.</p>}
         </section>
         {!!life.memories.length && <section>
           <div className="people-heading">Team memories</div>

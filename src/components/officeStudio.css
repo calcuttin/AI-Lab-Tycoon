@@ -80,3 +80,6 @@
   .studio aside p {margin:6px 0;}
   .studio .studio-swatches button {max-width:34px;}
 }
+
+.studio-camera {max-width:calc(100% - 28px);flex-wrap:wrap;}
+.studio .studio-camera button[aria-pressed="true"] {background:#c5df91;color:#172615;}

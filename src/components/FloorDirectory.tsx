@@ -6,7 +6,7 @@ export function FloorDirectory({ sites, current, choose, desks, seats }: {
   sites: Site[]; current?: Site; choose: (id:number) => void; desks: UpgradeSlot[]; seats: Employee[][];
 }) {
   const assignments = useGameStore(s=>s.office.assignments);
-  const staff = useGameStore(s=>s.employees);
+  const staff = seats.flat();
   const assign = useGameStore(s=>s.assignDepartment);
   const here = seats.flatMap((team,i) => desks[i].site === current?.id ? team : []);
   const roles = Object.keys(departments) as Employee["role"][];
@@ -41,7 +41,7 @@ export function FloorDirectory({ sites, current, choose, desks, seats }: {
             {desks.map(d=><option key={d.id} value={d.id}>{sites.find(s=>s.id===d.site)?.code} · {d.name}</option>)}
           </select>
         </label>)}
-        <small>New hires join their department. A dot marks floors with assigned desks.</small>
+        <small>Each studio seats up to 12. Larger departments use nearby desks. A dot marks occupied floors.</small>
       </div>
     </details>
   </div>;

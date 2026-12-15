@@ -1,0 +1,76 @@
+.radio-toggle[data-playing="true"] { color: var(--accent); }
+.radio-panel {
+  position: absolute;
+  right: -40px;
+  top: calc(100% + 9px);
+  z-index: 65;
+  width: min(304px, calc(100vw - 20px));
+  max-height: calc(100dvh - 72px);
+  overflow: auto;
+  background: #202824;
+  border: 1px solid #435247;
+  border-radius: 13px;
+  padding: 16px;
+  box-shadow: 0 18px 42px #0007;
+}
+.radio-heading, .radio-player, .radio-level, .radio-transport {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.radio-heading { justify-content: space-between; margin-bottom: 16px; }
+.radio-heading strong { font-size: 13px; }
+.radio-heading span { color: var(--accent); text-transform: uppercase; font-size: 10px; letter-spacing: .1em; }
+.radio-player strong { font-size: 15px; letter-spacing: -.025em; }
+.radio-art {
+  --sky: #efad73;
+  --sun: #ffe8af;
+  width: 76px;
+  height: 76px;
+  border-radius: 8px;
+  background: radial-gradient(circle at 65% 36%, var(--sun) 0 16%,transparent 17%),
+    linear-gradient(164deg, #303e58 -20%, var(--sky) 58%);
+  position: relative;
+  overflow: hidden;
+}
+.radio-art[data-track="1"] { --sky: #7bcbad; --sun: #f3f6d9; }
+.radio-art[data-track="2"] { --sky: #a5b9ff; --sun: #ffe5ce; }
+.radio-art[data-track="3"] { --sky: #6962a2; --sun: #fff3be; }
+.radio-art i, .radio-art::after {
+  position: absolute;
+  inset: 0;
+  background: #193d41a8;
+  clip-path: polygon(0 32%, 42% 59%, 74% 50%, 100% 60%, 100% 100%, 0 100%);
+}
+.radio-art::after {
+  content: "";
+  transform: scaleX(-1) translateY(13%);
+  background: #10272c;
+}
+.radio-transport { margin-top: 9px; gap: 6px; }
+.radio-transport .ui-button { border-radius: 50%; width: 32px; min-height: 32px; padding: 6px; }
+.radio-level { margin: 16px 0 12px; font-size: 11px; color: #bdcbbf; font-variant-numeric: tabular-nums; }
+.radio-level input { min-width: 0; flex: 1; height: 20px; accent-color: var(--accent); cursor: pointer; }
+.radio-level span { min-width: 32px; text-align: right; }
+.radio-panel ol { border-top: 1px solid #3a463e; padding-top: 8px; }
+.radio-panel li button {
+  display: grid;
+  grid-template-columns: 25px 1fr auto;
+  align-items: center;
+  width: 100%;
+  padding: 9px;
+  text-align: left;
+  font-size: 12px;
+  border-radius: 6px;
+}
+.radio-panel li button span { color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.radio-panel li button[aria-current], .radio-panel li button:hover { color: var(--accent); background: #314034; }
+@media (max-width: 560px) {
+  .radio-panel { right: -82px; }
+  .topbar .topbar-controls { width: 100%; justify-content: flex-end; }
+  .topbar .game-date { margin-right: auto; }
+}
+@media (max-width: 405px) {
+  .topbar .time-controls > button { min-width: 23px; padding-inline: 4px; }
+  .topbar .topbar-menu > .ui-button, .topbar .topbar-controls > .ui-button { padding: 4px; }
+}

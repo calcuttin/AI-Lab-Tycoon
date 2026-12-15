@@ -1,3 +1,6 @@
+import { founderId } from "../data/contributors";
+import { useContributors } from "../hooks/useContributors";
+import { FounderNotice } from "./FounderStory";
 import UpgradeArtwork from "./UpgradeArtwork";
 import UpgradePreview from "./UpgradePreview";
 import UpgradeInspection from "./UpgradeInspection";
@@ -18,10 +21,9 @@ import { ownership } from "../store/investors";
 import { lazy, Suspense, useRef, useState } from "react";
 import { useGameStore, calculateUpgradeBonuses } from "../store/gameStore";
 import {
-  getLayoutById,
   getUpgradesForSlot,
   getUpgradeById,
-  officeLayouts,
+  companyLayouts,
   type UpgradeSlotType,
 } from "../data/officeLayouts";
 import { getFurnishingAreas } from "../data/officeRelocation";
@@ -43,14 +45,17 @@ const dollars = (value: number) =>
   `$${Math.round(value).toLocaleString("en-US")}`;
 
 export default function OfficeView({
-  navigate, onScreen, screening,
+  navigate, onScreen, screening, onFounder,
 }: {
   onScreen?: (screening: Screening) => void;
+  onFounder?: () => void;
   screening?: boolean;
   navigate?: (view: View) => void;
 }) {
   const office = useGameStore((s) => s.office);
   const employees = useGameStore((s) => s.employees);
+  const roster = useContributors();
+  const founder = useGameStore(s => s.founder);
   const money = useGameStore((s) => s.money);
   const projects = useGameStore((s) => s.projects);
   const reputation = useGameStore((s) => s.reputation);
@@ -65,9 +70,7 @@ export default function OfficeView({
   const [siteId, setSiteId] = useState<number>();
   const site = sites.find(s=>s.id===(siteId ?? sites[0]?.id));
   const inspector = useRef<HTMLElement>(null);
-  const [inspectPhoto, setInspectPhoto] = useState(false);
-  function selectArea(id: string | null, preview = false) {
-    setInspectPhoto(preview);
+  function selectArea(id: string | null) {
     const area = areas.find(a=>a.id===id);
     if (area?.site) setSiteId(area.site);
     setSelectedId(id);
@@ -81,7 +84,9 @@ export default function OfficeView({
   const wins = useGameStore(s => s.shippedProducts.filter(p => p.reception?.won).length);
   const launches = useGameStore(s => s.totalProjectsCompleted);
   const [expand, setExpand] = useState(false);
-  const layout = getLayoutById(office.size)!;
+  const companyName = useGameStore(s => s.companyName);
+  const officeLayouts = companyLayouts(companyName);
+  const layout = officeLayouts.find(l => l.id === office.size)!;
   const bonuses = calculateUpgradeBonuses(office.installedUpgrades || []);
   const areas = getFurnishingAreas(office.size, office.installedUpgrades);
   const selected = areas.find((s) => s.id === selectedId);
@@ -89,11 +94,11 @@ export default function OfficeView({
     (u) => u.slotId === selectedId,
   );
   const upgrade = installed && getUpgradeById(installed.upgradeId);
-  const visit = installed && officeMoments({ employees, office, projects, daysPlayed: days })
+  const visit = installed && officeMoments({ employees, founder, office, projects, daysPlayed: days })
     .find(m => m.slotId === installed.slotId);
   const desks = areas.filter(a => a.type === "workstation");
-  const seats = seatPlan(employees,desks,office.assignments);
-  const occupants = visit ? employees.filter(person => visit.ids.includes(person.id))
+  const seats = seatPlan(roster,desks,office.assignments);
+  const occupants = visit ? roster.filter(person => visit.ids.includes(person.id))
     : selected?.type === "workstation" ? seats[desks.indexOf(selected)].filter(e=>!e.career?.leaveUntil) : [];
   const next =
     officeLayouts[officeLayouts.findIndex((l) => l.id === office.size) + 1];
@@ -104,7 +109,7 @@ export default function OfficeView({
         employees.reduce((sum, e) => sum + e.morale, 0) / employees.length,
       )
     : 0;
-  const present = employees.filter(e => !e.career?.leaveUntil);
+  const present = roster.filter(e => !e.career?.leaveUntil);
   const working = present.filter((e) =>
     projects.some((p) => p.team.includes(e.id)),
   ).length;
@@ -118,9 +123,9 @@ export default function OfficeView({
   const deals = useGameStore((s) => s.funding.deals);
   const firstLaunch = launches === 0;
   const paused = useGameStore((s) => s.isPaused);
-  const needsTeam = employees.length === 0;
+  const needsTeam = !roster.length;
   const ready = working > 0 && paused;
-  const welcome = firstLaunch && needsTeam && !projects.length && days === 0;
+  const welcome = firstLaunch && !employees.length && !projects.length && days === 0;
   const guide = firstLaunch && !needsTeam && !projects.length;
   const title = welcome && office.size === "hacker_den" ? "Welcome to the garage."
     : guide ? "Your team is ready."
@@ -131,10 +136,10 @@ export default function OfficeView({
     <div className="headquarters" data-office={office.size}>
       {previewId && <UpgradePreview initialId={previewId} onClose={() => setPreviewId(null)} />}
       <PageHeader
-        eyebrow={`HEADQUARTERS  /  DAY ${days + 1}`}
+        eyebrow={`${companyName}  /  HEADQUARTERS  /  DAY ${days + 1}`}
         title={title}
         description={welcome && office.size === "hacker_den"
-          ? `Two borrowed desks, ${dollars(money)} in the bank and absolutely no business model.`
+          ? `${founder ? founder.name + " is at the workbench. Build solo or hire your first teammate." : "Start by hiring your first teammate."} ${dollars(money)} in the bank.`
           : ready ? "The clock is paused. Press Play to get your team building."
           : guide ? "Pick a product and give your team their first assignment."
           : office.size === "hacker_den" ? "Big ideas. Borrowed furniture. A completely reasonable burn rate."
@@ -150,6 +155,7 @@ export default function OfficeView({
           </Button>
         }
       />
+      {onFounder && <FounderNotice open={onFounder} />}
       <div className="metrics-grid">
         <div className="metric">
           <span>
@@ -230,10 +236,10 @@ export default function OfficeView({
               <Button icon="projects" className="edit-floor" onClick={()=>setEditing("plan")}>Edit floor</Button></div>}
             <span className="muted" title={office.size === "hacker_den" ? "New tables appear as the team grows." : undefined}>
               {employees.length} / {layout.baseCapacity + bonuses.capacity}{" "}
-              {office.size === "hacker_den" ? "team spots" : "seats"}
+              {office.size === "hacker_den" ? "team spots" : "seats"}{founder && " + founder"}
             </span>
           </div>
-          {(!sites.length || site) && office.floorPlans?.[site?.id??0] && !activePlans(office,employees)?.[site?.id??0] &&
+          {(!sites.length || site) && office.floorPlans?.[site?.id??0] && !activePlans(office,roster)?.[site?.id??0] &&
             <div className="arrival">Using the original layout. Edit this floor to make space for the new desks or equipment.</div>}
           {sites.length > 0 && <FloorDirectory sites={sites} current={site} desks={desks} seats={seats}
             choose={id=>{setSiteId(id); setSelectedId(null);}} />}
@@ -245,10 +251,8 @@ export default function OfficeView({
             </div>
           )}
           {office.size === "hacker_den" && illustrated ? (
-            <IllustratedGarage selectedSlot={selected?.id ?? null} onSelect={setSelectedId}
-              upgrades={office.installedUpgrades} paused={paused} speed={speed} working={working} staff={employees.length} />
-          ) : office.size !== "hacker_den" && inspectPhoto && selected && installed ? (
-            <UpgradeInspection key={selected.id} installed={installed} areaName={selected.name} onClose={() => setSelectedId(null)} />
+            <IllustratedGarage companyName={companyName} selectedSlot={selected?.id ?? null} onSelect={setSelectedId}
+              upgrades={office.installedUpgrades} paused={paused} speed={speed} working={working} staff={roster.length} />
           ) : <Suspense
             fallback={
               <div className="office-scene scene-loading">
@@ -262,7 +266,7 @@ export default function OfficeView({
               covered={!!editing || !!previewId || expand || screening}
               wins={wins}
               selectedSlot={selected?.id ?? null}
-              onSelect={selectArea}
+              onFounder={onFounder} onSelect={selectArea}
             />
           </Suspense>}
           <div className="office-footnote">
@@ -273,7 +277,7 @@ export default function OfficeView({
             <span>{dollars(office.rent)} monthly rent</span>
           </div>
           {(!sites.length || site) && <OfficeDesigner site={site} />}
-          <OfficeJourney onReplay={layout => onScreen?.({ layout, replay: true })} size={office.size} launches={launches} wins={wins} deals={deals.length} onExplore={() => setExpand(true)} />
+          <OfficeJourney companyName={companyName} onReplay={layout => onScreen?.({ layout, replay: true })} size={office.size} launches={launches} wins={wins} deals={deals.length} onExplore={() => setExpand(true)} />
           <div className="area-picker">
             <div className="area-picker-heading">
               <span className="eyebrow">{site?.label ?? "OFFICE AREAS"}</span>
@@ -292,7 +296,7 @@ export default function OfficeView({
                     key={slot.id}
                     className={`area-button ${selectedId === slot.id ? "selected" : ""}`}
                     onClick={() =>
-                      selectArea(selectedId === slot.id ? null : slot.id, true)
+                      selectArea(selectedId === slot.id ? null : slot.id)
                     }
                     aria-pressed={selectedId === slot.id}
                   >
@@ -339,7 +343,7 @@ export default function OfficeView({
                   <span>{visit?.title ?? "Assigned desks"}</span>
                   <div>{occupants.map(person => (
                     <button key={person.id} aria-label={`Check in with ${person.name} from ${selected.name}`}
-                      title={person.name} onClick={() => useGameStore.getState().talkTo(person.id)}>
+                      title={person.name} onClick={() => person.id === founderId ? onFounder?.() : useGameStore.getState().talkTo(person.id)}>
                       <EmployeePortrait employee={person} />
                       {person.name.split(" ")[0]}
                     </button>
@@ -347,10 +351,8 @@ export default function OfficeView({
                 </div>}
                 {upgrade && installed ? (
                   <>
-                    <button type="button" className="upgrade-photo-button" aria-label={`Inspect ${upgrade.name}`} onClick={() => setPreviewId(upgrade.id)}>
-                      <UpgradeArtwork upgradeId={upgrade.id} thumbnail />
-                      <span>Inspect furnishing ↗</span>
-                    </button>
+                    <UpgradeInspection key={selected.id} installed={installed} areaName={selected.name}
+                      onClose={() => setSelectedId(null)} onExpand={() => setPreviewId(upgrade.id)} />
                     <Badge tone="green">
                       Installed · Level {installed.level} / {upgrade.maxLevel}
                     </Badge>

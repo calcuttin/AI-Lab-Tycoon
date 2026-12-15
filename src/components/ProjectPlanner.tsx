@@ -1,3 +1,6 @@
+import { contributors, founderId } from "../data/contributors";
+import EmployeePortrait from "./EmployeePortrait";
+import { useContributors } from "../hooks/useContributors";
 import { launchOutlook, rivals } from "../store/valley";
 import { RivalChallenge } from "./ValleyNews";
 import { useState } from "react";
@@ -16,7 +19,7 @@ const scopes = [
 
 export default function ProjectPlanner({ onClose, onStarted }: { onClose: () => void; onStarted?: () => void }) {
   const projects = useGameStore((s) => s.projects);
-  const employees = useGameStore((s) => s.employees);
+  const employees = useContributors();
   const [scope, setScope] = useState(scopes[1]);
   const { getTeamImpact } = useTeamAssignment(null);
   const money = useGameStore((s) => s.money);
@@ -59,9 +62,10 @@ export default function ProjectPlanner({ onClose, onStarted }: { onClose: () => 
   const start = () => {
     if (!type || !draft || !canStart) return;
     const state = useGameStore.getState();
+    const roster = contributors(state);
     const team = validIds.filter(
       (id) =>
-        state.employees.some((e) => !e.career?.leaveUntil && e.id === id) &&
+        roster.some((e) => !e.career?.leaveUntil && e.id === id) &&
         !state.projects.some((p) => p.team.includes(id)),
     );
     if (team.length < type.minTeamSize || !state.spendMoney(type.baseCost))
@@ -138,10 +142,10 @@ export default function ProjectPlanner({ onClose, onStarted }: { onClose: () => 
                     )
                   }
                 >
-                  <strong>{e.name}{validIds.includes(e.id) && <span aria-hidden="true"> ✓</span>}</strong>
+                  <strong className="builder-name"><EmployeePortrait employee={e} />{e.name}{e.id === founderId && " · Founder"}{validIds.includes(e.id) && <span aria-hidden="true"> ✓</span>}</strong>
                   <small>
                     {e.role} · Development {e.skills.development} · Research{" "}
-                    {e.skills.research}
+                    {e.skills.research} · Creativity {e.skills.creativity} · Management {e.skills.management}
                   </small>
                 </button>
               ))}

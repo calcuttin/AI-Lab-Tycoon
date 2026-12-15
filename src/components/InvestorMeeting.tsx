@@ -1,3 +1,4 @@
+import { pitchBonus } from "../data/founder";
 import { useGameStore } from "../store/gameStore";
 import { leverage, ownership, partners, roundNames } from "../store/investors";
 import EmployeePortrait from "./EmployeePortrait";
@@ -5,6 +6,7 @@ import { Button, Modal } from "./ui/Primitives";
 
 export default function InvestorMeeting() {
   const { offer, deals } = useGameStore(s => s.funding);
+  const bonus = useGameStore(s => pitchBonus(s.founder));
   const rep = useGameStore(s => s.reputation);
   const products = useGameStore(s => s.shippedProducts);
   const counter = useGameStore(s => s.counterOffer);
@@ -12,7 +14,7 @@ export default function InvestorMeeting() {
   const setMeeting = useGameStore(s => s.setMeetingOpen);
   if (!offer) return null;
   const partner = partners[offer.investor];
-  const { strong, target } = leverage(offer, rep, products);
+  const { strong, target } = leverage(offer, rep, products, bonus);
   const later = () => setMeeting(false);
   return (
     <Modal title={roundNames[offer.round] + " investment"} onClose={later}>
@@ -32,6 +34,7 @@ export default function InvestorMeeting() {
         {!offer.counter && (
           <>
             <span className="eyebrow">ONE COUNTEROFFER</span>
+            {bonus > 0 && <p>Founder experience lowers the reputation target by {bonus} to {target}.</p>}
             <p>{strong ? "Your traction gives you leverage. Pick one improvement." :
               `Reach ${target} reputation or earn 4 stars on one of your last three launches for better terms. You can come back later.`}</p>
             <div className="deal-counters">

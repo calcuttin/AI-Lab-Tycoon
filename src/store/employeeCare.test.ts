@@ -11,7 +11,18 @@ const peer = { ...employee, id: "b", name: "Jamie Chen" };
 const project: Project = { id: "p", name: "Atlas", type: "chatbot-basic", complexity: "simple",
   team: ["a","b"], progress: 0, maxProgress: 1500, quality: 1, marketAppeal: 0 };
 function tick(days: number) {
-  for (let i=0; i<days; i++) state().advanceDay();
+  for (let i=0; i<days; i++) {
+    // Acknowledge blocking news as a player would, leaving employee requests alone.
+    while (state().activeStoryMilestone) state().dismissStoryMilestone();
+    if (state().monthlyReport) state().dismissMonthlyReport();
+    const event = state().activeEvent;
+    if (event) {
+      const choice = event.choices.find(c => !c.effects.fireEmployee && !c.effects.boostMorale
+        && (c.effects.researchPoints ?? 0) >= 0) ?? event.choices[0];
+      state().handleEventChoice(event.id, choice.id);
+    }
+    state().advanceDay();
+  }
 }
 beforeEach(() => {
   localStorage.clear();

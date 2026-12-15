@@ -1,3 +1,8 @@
+import { workspaceFor, type Workspace } from "../data/workspace";
+import { contributors, founderId } from "../data/contributors";
+import { founderChapter, founderFrom, pitchBonus, restoreFounder, signingTerms, trainingCost,
+  type Experience, type Founder, type FounderProfile } from '../data/founder';
+import { companyNameFrom, defaultCompanyName } from '../data/company';
 import { advanceCare, decide, type Career, type Departure, type Decision } from './employeeCare';
 import { developTeam, lifeOf, onboard, remember, supportTeam, withoutTeammate, type Life, type Support } from './teamStories';
 import { compete, labShare, launchIncome, profileFor, responses, reviewLaunch, rivalHeadline, rivalRecord, rivals, type Reception, type Response } from './valley';
@@ -5,7 +10,7 @@ import { incomingOffer, initialFunding, leverage, negotiate, founderLegacy, owne
 import { create, type StateCreator, type StoreApi, type UseBoundStore } from 'zustand';
 import { captureHotState, refreshHotStore, type HotStateSnapshot } from './hotState';
 import { projectTypes } from '../data/projectTypes';
-import { gameEvents } from '../data/events';
+import { availableToFounder, choiceIssue, gameEvents, type EventDecision } from '../data/events';
 import { getInitialEmployees } from '../data/initialTeam';
 import type { EventGameState, GameEvent } from '../data/events';
 import { companyPhases, type CompanyPhaseId } from '../data/milestones';
@@ -58,6 +63,7 @@ export interface Employee {
   career?: Career;
   portrait?: number;
   portraitId?: string;
+  experience?: Experience;
 }
 
 export interface Project {
@@ -190,6 +196,7 @@ type ChallengeUpdateInput = {
   totalRevenue: number;
   avgMorale: number;
   completedResearch: number;
+  madeResearchProgress?: boolean;
 };
 
 type RandomEventResult = {
@@ -376,7 +383,7 @@ export function updateChallengesForDay(input: ChallengeUpdateInput): ChallengeUp
     complete_projects: (input.dailyChallengeProgress.complete_projects ?? 0) + input.completedProjects,
     earn_money: (input.dailyChallengeProgress.earn_money ?? 0) + input.totalRevenue,
     reach_morale: Math.max(input.dailyChallengeProgress.reach_morale ?? 0, input.avgMorale),
-    complete_research: (input.dailyChallengeProgress.complete_research ?? 0) + input.completedResearch,
+    complete_research: input.madeResearchProgress ? 1 : input.completedResearch,
   };
   const weeklyProgress: Partial<Record<ChallengeGoalType, number>> = {
     ...input.weeklyChallengeProgress,
@@ -391,49 +398,28 @@ export function updateChallengesForDay(input: ChallengeUpdateInput): ChallengeUp
   let challengeLegacy = 0;
   let dailyCompleted = false;
   let weeklyCompleted = false;
-  let nextDaily = input.dailyChallenge;
-  let nextWeekly = input.weeklyChallenge;
-  let nextDailyProgress = dailyProgress;
-  let nextWeeklyProgress = weeklyProgress;
-
-  const currentWeek = Math.floor(input.daysPlayed / 7);
   const nextWeek = Math.floor(newDaysPlayed / 7);
-
-  if (input.dailyChallenge) {
-    const prog = dailyProgress[input.dailyChallenge.goalType] ?? 0;
-    if (prog >= input.dailyChallenge.target) {
-      challengeMoney += input.dailyChallenge.rewardMoney;
-      challengeRep += input.dailyChallenge.rewardReputation;
-      dailyCompleted = true;
-      nextDaily = generateDailyChallenge(newDaysPlayed);
-      nextDailyProgress = {};
-    }
-  } else {
-    nextDaily = generateDailyChallenge(newDaysPlayed);
+  const rollover = nextWeek > Math.floor(input.daysPlayed / 7);
+  const daily = input.dailyChallenge;
+  const weekly = input.weeklyChallenge;
+  if (daily && (dailyProgress[daily.goalType] ?? 0) >= daily.target) {
+    challengeMoney += daily.rewardMoney;
+    challengeRep += daily.rewardReputation;
+    dailyCompleted = true;
   }
-
-  if (input.weeklyChallenge && nextWeek > currentWeek) {
-    const prog = input.weeklyChallengeProgress[input.weeklyChallenge.goalType] ?? 0;
-    if (prog >= input.weeklyChallenge.target) {
-      challengeMoney += input.weeklyChallenge.rewardMoney;
-      challengeRep += input.weeklyChallenge.rewardReputation;
-      challengeLegacy += input.weeklyChallenge.rewardLegacy ?? 0;
-      weeklyCompleted = true;
-      nextWeekly = generateWeeklyChallenge(nextWeek);
-      nextWeeklyProgress = {};
-    } else {
-      nextWeekly = generateWeeklyChallenge(nextWeek);
-      nextWeeklyProgress = {};
-    }
-  } else if (!input.weeklyChallenge) {
-    nextWeekly = generateWeeklyChallenge(nextWeek);
+  // Settle the outgoing week *after* crediting the seventh day's work.
+  if (weekly && rollover && (weeklyProgress[weekly.goalType] ?? 0) >= weekly.target) {
+    challengeMoney += weekly.rewardMoney;
+    challengeRep += weekly.rewardReputation;
+    challengeLegacy += weekly.rewardLegacy ?? 0;
+    weeklyCompleted = true;
   }
 
   return {
-    dailyChallenge: nextDaily,
-    weeklyChallenge: nextWeekly,
-    dailyChallengeProgress: nextDailyProgress,
-    weeklyChallengeProgress: nextWeeklyProgress,
+    dailyChallenge: generateDailyChallenge(newDaysPlayed),
+    weeklyChallenge: rollover || !weekly ? generateWeeklyChallenge(nextWeek) : weekly,
+    dailyChallengeProgress: {},
+    weeklyChallengeProgress: rollover ? {} : weeklyProgress,
     dailyChallengeDaySeed: newDaysPlayed,
     weeklyChallengeWeekSeed: nextWeek,
     challengeMoney,
@@ -444,6 +430,25 @@ export function updateChallengesForDay(input: ChallengeUpdateInput): ChallengeUp
   };
 }
 
+const decisionLimit = 24;
+
+// Leave space to act on a report, launch or negotiation before another interruption.
+function deferIncident({ daysPlayed, nextEventDay }: GameState) {
+  return { nextEventDay: Math.max(nextEventDay, daysPlayed + 5) };
+}
+
+function restoreDecisions(log: unknown, day: number): EventDecision[] {
+  if (!Array.isArray(log)) return [];
+  return log.slice(0, decisionLimit).filter(entry => entry && Number.isInteger(entry.day) &&
+    entry.day >= 0 && entry.day <= day && gameEvents.some(event =>
+      event.id === entry.eventId && event.choices.some(choice => choice.id === entry.choiceId)));
+}
+
+function hasPlayableChoice(event: GameEvent, state: Pick<EventGameState, 'founder' | 'employees' | 'money' | 'researchPoints'>) {
+  return event.choices.some(c => availableToFounder(c, state.founder?.origin) &&
+    !choiceIssue(c.effects, state.money, state.researchPoints ?? 0, state.employees.length));
+}
+
 export function pickRandomEvent(
   activeEvent: GameEvent | null,
   eventHistory: string[],
@@ -451,14 +456,33 @@ export function pickRandomEvent(
   state: EventGameState,
   rng: () => number = Math.random,
 ): RandomEventResult {
-  if (activeEvent) return { eventTriggered: false, event: null };
-  if (rng() >= 0.05) return { eventTriggered: false, event: null };
+  const none = { eventTriggered: false, event: null };
+  const log = state.eventLog ?? [];
+  const last = log[0];
+  const elapsed = (state.daysPlayed ?? 0) - (last?.day ?? 0);
+  if (activeEvent || (last && elapsed < 9)) return none;
+  // Guarantee a draw after a quiet stretch. Busy days are skipped by the caller.
+  if (elapsed < (last ? 26 : 18) && rng() >= 0.10) return none;
 
-  const candidates = availableEvents.filter(e =>
-    !eventHistory.includes(e.id) &&
-    (!e.triggerCondition || e.triggerCondition(state))
+  const seen = new Set(eventHistory);
+  const eligible = availableEvents.filter(event =>
+    (!event.triggerCondition || event.triggerCondition(state)) &&
+    (!event.follows || (event.follows.eventId === last?.eventId && event.follows.choiceId === last.choiceId)) &&
+    (!event.choices.length || hasPlayableChoice(event, state))
   );
-  if (candidates.length === 0) return { eventTriggered: false, event: null };
+  const fresh = eligible.filter(event => !seen.has(event.id));
+  const callback = fresh.find(event => event.follows);
+  if (callback) return { eventTriggered: true, event: callback };
+
+  // Prefer every unseen story. Only evergreen incidents may return, keeping
+  // at least half the eligible rotation out of the most recent draws.
+  let candidates = fresh;
+  if (!candidates.length) {
+    const evergreen = eligible.filter(event => event.repeatable);
+    const recent = new Set(log.slice(0, Math.min(8, Math.floor(evergreen.length / 2))).map(entry => entry.eventId));
+    candidates = evergreen.filter(event => !recent.has(event.id));
+  }
+  if (!candidates.length) return none;
 
   const totalProbability = candidates.reduce((sum, e) => sum + e.probability, 0);
   let random = rng() * totalProbability;
@@ -469,7 +493,7 @@ export function pickRandomEvent(
     }
   }
 
-  return { eventTriggered: false, event: null };
+  return { eventTriggered: true, event: candidates[candidates.length - 1] };
 }
 
 export function getChallengeNotifications(
@@ -530,9 +554,10 @@ export function updateProjectsForDay(
   const newUnlockedTypes: string[] = [];
   const moraleDeltasByEmployee = new Map<string, number>();
 
+  const roster = contributors(state);
   const updatedProjects = state.projects
     .map(project => {
-      const team = state.employees.filter(e => !e.career?.leaveUntil && project.team.includes(e.id));
+      const team = roster.filter(e => !e.career?.leaveUntil && project.team.includes(e.id));
       if (team.length === 0) return project;
 
       const progressPreview = computeProjectDailyProgress(
@@ -609,21 +634,34 @@ export function updateProjectsForDay(
   };
 }
 
+// Prerequisites are the source of truth, including for older saves whose
+// forward unlock lists omitted entire branches of the research tree.
+function unlockResearch(nodes: ResearchNode[], technologies: string[]) {
+  const known = new Set(technologies);
+  return nodes.map(node => !node.unlocked && node.prerequisites.every(id => known.has(id))
+    ? { ...node, unlocked: true } : node);
+}
+
+export function researcherAvailable(employees: Employee[]) {
+  return employees.some(e => e.role === 'researcher' && !e.career?.leaveUntil);
+}
+
+// Leave the final day to the simulation so unlocks, milestones and challenges
+// always settle together, even if a player spends points while paused.
+export function researchBoost(node: ResearchNode, points: number) {
+  if (node.completed || !node.unlocked || !node.progress) return 0;
+  return Math.max(0, Math.min(10, Math.floor(points), Math.floor(node.timeRequired - node.progress - 1)));
+}
+
 export function updateResearchForDay(
   state: GameState,
   combinedBonuses: { researchBonus: number },
 ): ResearchUpdateResult {
-  const hasResearcher = state.employees.some((e) => !e.career?.leaveUntil && e.role === 'researcher');
+  const hasResearcher = researcherAvailable(state.employees);
   const updatedResearch = state.researchNodes.map(node => {
-    if (!node.unlocked || node.completed || node.progress === 0) return node;
-    if (!hasResearcher) return node; // No progress without a researcher
-
-    // Base progress with room research bonus
-    let progressGain = 1;
-    if (combinedBonuses.researchBonus) {
-      progressGain = Math.max(1, Math.floor(progressGain * (1 + combinedBonuses.researchBonus)));
-    }
-    const newProgress = node.progress + progressGain;
+    if (!hasResearcher || !node.unlocked || node.completed || !node.progress) return node;
+    // Keep fractional work from 10% and 25% upgrades across day boundaries.
+    const newProgress = Number((node.progress + 1 + combinedBonuses.researchBonus).toFixed(5));
 
     if (newProgress >= node.timeRequired) {
       // Complete research
@@ -640,19 +678,10 @@ export function updateResearchForDay(
     };
   });
 
-  // Check for completed research and unlock new content (immutably)
-  const newlyCompletedResearch: string[] = [];
-  const newlyUnlockedIds = new Set<string>();
-  updatedResearch.forEach(node => {
-    if (node.completed && !state.unlockedTechnologies.includes(node.id)) {
-      newlyCompletedResearch.push(node.id);
-      node.unlocks.forEach(unlockId => newlyUnlockedIds.add(unlockId));
-    }
-  });
-  const unlockedResearch = updatedResearch.map(node =>
-    newlyUnlockedIds.has(node.id) ? { ...node, unlocked: true } : node
-  );
-
+  const newlyCompletedResearch = updatedResearch
+    .filter(node => node.completed && !state.unlockedTechnologies.includes(node.id))
+    .map(node => node.id);
+  const unlockedResearch = unlockResearch(updatedResearch, [...state.unlockedTechnologies, ...newlyCompletedResearch]);
   return { researchNodes: unlockedResearch, newlyCompletedResearch };
 }
 
@@ -709,6 +738,8 @@ export interface GameState {
   // Events
   activeEvent: GameEvent | null;
   eventHistory: string[];
+  eventLog: EventDecision[];
+  nextEventDay: number;
   
   // Statistics
   totalProjectsCompleted: number;
@@ -743,6 +774,7 @@ export interface GameState {
   addProject: (project: Project) => void;
   updateProject: (id: string, updates: Partial<Project>) => void;
   startResearch: (nodeId: string) => void;
+  boostResearch: (nodeId: string) => void;
   updateResearch: (nodeId: string, progress: number) => void;
   completeResearch: (nodeId: string) => void;
   upgradeOffice: (upgrade: keyof Office['upgrades']) => void;
@@ -770,7 +802,14 @@ export interface GameState {
   acceptContract: (contractId: string) => boolean;
   addLegacyPoints: (amount: number) => void;
   prestigeReset: () => void;
-  initializeGame: () => void;
+  companyName: string;
+  renameCompany: (name: string) => void;
+  founder: Founder | null;
+  saveFounder: (profile: FounderProfile) => void;
+  styleFounder:(change:Partial<Workspace>)=>void;
+  decideChapter: (chapter: number, choice: string) => void;
+  hireCandidate: (person: Employee) => boolean;
+  initializeGame: (name?: string, founder?: FounderProfile | null) => void;
   saveGame: () => void;
   loadGame: () => boolean;
 }
@@ -1028,6 +1067,51 @@ const initialCompetitors: Competitor[] = [
 ];
 
 const createGameState: StateCreator<GameState> = (set, get) => ({
+  companyName: defaultCompanyName,
+  founder: null,
+  saveFounder: (profile) => {
+    const prev = get().founder;
+    const next = founderFrom(profile);
+    if (!companyNameFrom(profile.name)) return;
+    // Editing a name or portrait cannot switch perks after founding.
+    set({ founder: { ...prev, ...next, origin: prev?.origin ?? next.origin, network: prev?.network ?? next.network,
+      journal: prev?.journal ?? [] } });
+    get().saveGame();
+  },
+  styleFounder:change=>{
+    const {founder}=get();
+    if(!founder)return;
+    const workspace=workspaceFor(founder.journal.length,{...founder.workspace,...change});
+    set({founder:{...founder,workspace}});
+    get().saveGame();
+  },
+  decideChapter: (chapter, id) => {
+    const state = get();
+    const { founder, daysPlayed } = state;
+    if (!founder || founder.journal.length !== chapter) return;
+    const choice = founderChapter(state)?.choices.find(c => c.id === id);
+    if (!choice) return;
+    const { reward, outcome, label } = choice;
+    set({
+      founder: { ...founder, journal: [...founder.journal, { choice: id, label, outcome, day: daysPlayed }] },
+      money: state.money + (reward.money ?? 0),
+      reputation: state.reputation + (reward.reputation ?? 0),
+      researchPoints: state.researchPoints + (reward.researchPoints ?? 0),
+      employees: reward.morale ? state.employees.map(e => ({
+        ...e, morale: Math.min(100, e.morale + (reward.morale ?? 0)),
+        life: remember(lifeOf(e), daysPlayed, founder.name + ' chose to ' + label.toLowerCase() + '.'),
+      })) : state.employees,
+      ...deferIncident(state),
+    });
+    get().syncStoryMilestones();
+    get().saveGame();
+  },
+  renameCompany: (value) => {
+    const companyName = companyNameFrom(value);
+    if (!companyName || companyName === get().companyName) return;
+    set({ companyName });
+    get().saveGame();
+  },
   // Initial state - Start with more money and paused
   money: 100000,
   reputation: 0,
@@ -1080,6 +1164,8 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
   legacyPoints: 0,
   activeEvent: null,
   eventHistory: [],
+  eventLog: [],
+  nextEventDay: 5,
   totalProjectsCompleted: 0,
   totalContractsCompleted: 0,
   totalTrainingsDone: 0,
@@ -1101,12 +1187,16 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
 
   // Actions
   setGameSpeed: (speed) => set({ gameSpeed: speed, isPaused: speed === 0 }),
-  togglePause: () => set((state) => ({ isPaused: !state.isPaused })),
-  setPolicy: (policy) => set({ policy }),
+  togglePause: () => set((state) => ({ isPaused: !state.isPaused, gameSpeed: state.gameSpeed || 1 })),
+  setPolicy: (policy) => {
+    set({ policy });
+    get().saveGame();
+  },
   
   advanceDay: () => {
     const state = get();
-    if (state.isPaused || state.meetingOpen || state.conversationId) return;
+    if (state.isPaused || state.meetingOpen || state.conversationId || state.activeEvent ||
+        state.monthlyReport || state.activeStoryMilestone) return;
     
     const newDate = new Date(state.currentDate);
     newDate.setDate(newDate.getDate() + 1);
@@ -1210,6 +1300,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       totalRevenue,
       avgMorale,
       completedResearch: newlyCompletedResearch.length,
+      madeResearchProgress: unlockedResearch.some((node, i) => node.progress > state.researchNodes[i].progress),
     });
     const {
       challengeMoney,
@@ -1235,7 +1326,9 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     
     // Company phase check (reputation from phase reward added to challengeRep below)
     const newMoneyVal = Math.max(0, newMoney) + challengeMoney;
-    const repSoFar = state.reputation + reputationGain + challengeRep;
+    const designBonus = state.founder?.origin === 'designer' ? 3 * completedProjects.length : 0;
+    const labBonus = state.founder?.origin === 'academic' ? 3 * newlyCompletedResearch.length : 0;
+    const repSoFar = state.reputation + reputationGain + challengeRep + designBonus;
     const phaseTransition = computePhaseTransition(
       state.companyPhase,
       newMoneyVal,
@@ -1253,7 +1346,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     }
     // Add room reputation bonus
     const roomReputationGain = combinedBonuses.reputationBonus ?? 0;
-    const newReputation = state.reputation + reputationGain + challengeRep + phaseRepBonus + roomReputationGain;
+    const newReputation = repSoFar + phaseRepBonus + roomReputationGain;
     
     // Competitor evolution (market share shifts + dynamic actions)
     const competitorResult = evolveCompetitors(state.competitors, newDaysPlayed, rng);
@@ -1303,6 +1396,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       employees: updatedEmployees,
       money: Math.max(0, newMoney) + challengeMoney,
       reputation: newReputation,
+      researchPoints: state.researchPoints + labBonus,
       unlockedProjectTypes: uniqueUnlockedTypes,
       unlockedTechnologies: uniqueUnlockedTech,
       totalProjectsCompleted: state.totalProjectsCompleted + completedProjects.length,
@@ -1334,6 +1428,11 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       monthlyReport,
     });
     
+    if (designBonus) showNotification('Product designer · +' + designBonus + ' launch reputation', 'success');
+    if (labBonus) showNotification('Lab researcher · +' + labBonus + ' research points', 'success');
+    for (const node of unlockedResearch) {
+      if (newlyCompletedResearch.includes(node.id)) showNotification(node.name + ' research complete.', 'success');
+    }
     for (const message of care.events) showNotification(message, message.endsWith('resigned.') ? 'error' : 'info');
     if (pitch && state.funding.passes > 0) {
       showNotification('A new offer is waiting in The Valley.', 'info');
@@ -1363,30 +1462,26 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       triggerParticleEffect('money', 200, 30);
     }
     
-    // Check for random events (only if no active event)
-    const updatedState = get();
-    const randomEvent = pickRandomEvent(
-      updatedState.activeEvent,
-      updatedState.eventHistory,
-      gameEvents,
-      updatedState,
-      rng
-    );
-    if (!pitch && !newProducts.length && randomEvent.eventTriggered && randomEvent.event) {
-      updatedState.triggerEvent(randomEvent.event);
-    }
-
     get().syncStoryMilestones();
+    const updatedState = get();
+    if (newDaysPlayed >= updatedState.nextEventDay && !pitch && !newProducts.length && !care.pause &&
+        !updatedState.monthlyReport && !updatedState.activeStoryMilestone) {
+      const { event } = pickRandomEvent(updatedState.activeEvent, updatedState.eventHistory, gameEvents, updatedState, rng);
+      if (event) updatedState.triggerEvent(event);
+    }
     get().saveGame();
   },
   
-  setMeetingOpen: (open) => set({ meetingOpen: open && !!get().funding.offer }),
+  setMeetingOpen: (open) => set(state => ({
+    meetingOpen: open && !!state.funding.offer,
+    ...(!open && state.meetingOpen ? deferIncident(state) : {}),
+  })),
 
   counterOffer: (ask) => {
     const { funding, reputation, shippedProducts } = get();
     const { offer } = funding;
     if (!offer || offer.counter) return;
-    const { strong } = leverage(offer, reputation, shippedProducts);
+    const { strong } = leverage(offer, reputation, shippedProducts, pitchBonus(get().founder));
     set({ funding: { ...funding, offer: negotiate(offer, ask, strong) } });
     get().saveGame();
   },
@@ -1399,12 +1494,13 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       const deals = [...funding.deals, { ...offer, day: daysPlayed }];
       set({
         fundingRound: offer.round, money: money + offer.cash, meetingOpen: false,
+        ...deferIncident(get()),
         funding: { deals, offer: null, nextDay: daysPlayed + 7, passes: 0 },
       });
       showNotification(`${roundNames[offer.round]} closed · +$${offer.cash.toLocaleString()} · ${ownership(deals).toFixed(1)}% retained`, 'success');
       playSound('levelup');
     } else {
-      set({ meetingOpen: false, funding: { ...funding, passes: funding.passes + 1, nextDay: daysPlayed + 14, offer: null } });
+      set({ ...deferIncident(get()), meetingOpen: false, funding: { ...funding, passes: funding.passes + 1, nextDay: daysPlayed + 14, offer: null } });
       showNotification('Passed. New offers can arrive in 14 game days.', 'info');
     }
     get().saveGame();
@@ -1446,9 +1542,11 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
 
   checkIn: (id, choice, peerId) => {
     const state = get();
-    const employees = supportTeam(state.employees, id, choice, state.daysPlayed, peerId);
-    if (!employees) return false;
-    set({ employees });
+    if (id === founderId) return false;
+    const team = peerId === founderId ? contributors(state) : state.employees;
+    const result = supportTeam(team, id, choice, state.daysPlayed, peerId);
+    if (!result) return false;
+    set({ employees: result.filter(e => e.id !== founderId) });
     get().saveGame();
     return true;
   },
@@ -1461,6 +1559,19 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     set({ ...result, conversationId: resigned && state.conversationId === id ? null : state.conversationId });
     if (resigned) showNotification(result.departures[0].name + ' resigned.', 'info');
     get().saveGame();
+    return true;
+  },
+
+  hireCandidate: (person) => {
+    const { founder, office, employees, money } = get();
+    const capacity = getLayoutById(office.size)!.baseCapacity + calculateUpgradeBonuses(office.installedUpgrades).capacity;
+    const { cost, morale, discount } = signingTerms(person, founder);
+    if (employees.length >= capacity || employees.some(e => e.id === person.id) || money < cost) return false;
+    const life = founder && discount
+      ? remember(lifeOf(person), get().daysPlayed, 'Met ' + founder.name + ' through ' + founder.network + '.')
+      : lifeOf(person);
+    set({ money: money - cost });
+    get().addEmployee({ ...person, life, morale: person.morale + morale });
     return true;
   },
 
@@ -1477,33 +1588,51 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       dailyChallengeProgress: { ...state.dailyChallengeProgress, hire_employees: hireCount },
       weeklyChallengeProgress: { ...state.weeklyChallengeProgress, hire_employees: weekHireCount },
     });
+    get().saveGame();
   },
   
-  removeEmployee: (id) => set((state) => ({
-    employees: withoutTeammate(state.employees, id),
-    conversationId: id === state.conversationId ? null : state.conversationId,
-    projects: state.projects.map(p => ({ ...p, team: p.team.filter(member => member !== id) })),
-  })),
-  
-  addProject: (project) => set((state) => ({
-    projects: [...state.projects, project],
-  })),
-  
-  updateProject: (id, updates) => set((state) => ({
-    projects: state.projects.map(p => p.id === id ? { ...p, ...updates } : p),
-  })),
-  
+  removeEmployee: (id) => {
+    set((state) => ({
+      employees: withoutTeammate(state.employees, id),
+      conversationId: id === state.conversationId ? null : state.conversationId,
+      projects: state.projects.map(p => ({ ...p, team: p.team.filter(member => member !== id) })),
+    }));
+    get().saveGame();
+  },
+
+  addProject: (project) => {
+    set((state) => ({ projects: [...state.projects, project] }));
+    get().saveGame();
+  },
+
+  updateProject: (id, updates) => {
+    set((state) => ({ projects: state.projects.map(p => p.id === id ? { ...p, ...updates } : p) }));
+    get().saveGame();
+  },
+
   startResearch: (nodeId) => {
     const state = get();
     const node = state.researchNodes.find(n => n.id === nodeId);
     if (!node || !node.unlocked || node.completed || node.progress > 0) return;
-    if (!state.spendMoney(node.cost)) return;
-    
-    set((state) => ({
-      researchNodes: state.researchNodes.map(n =>
-        n.id === nodeId ? { ...n, progress: 1 } : n
-      ),
-    }));
+    if (!researcherAvailable(state.employees) || state.money < node.cost) return;
+    set({
+      money: state.money - node.cost,
+      researchNodes: state.researchNodes.map(n => n === node ? { ...n, progress: 1 } : n),
+    });
+    get().saveGame();
+  },
+
+  boostResearch: (nodeId) => {
+    const state = get();
+    const node = state.researchNodes.find(n => n.id === nodeId);
+    if (!node || !researcherAvailable(state.employees)) return;
+    const amount = researchBoost(node, state.researchPoints);
+    if (!amount) return;
+    set({
+      researchPoints: state.researchPoints - amount,
+      researchNodes: state.researchNodes.map(n => n === node ? { ...n, progress: n.progress + amount } : n),
+    });
+    get().saveGame();
   },
   
   updateResearch: (nodeId, progress) => set((state) => ({
@@ -1517,20 +1646,11 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     const node = state.researchNodes.find(n => n.id === nodeId);
     if (!node) return;
     
-    const newUnlockedTech = [...state.unlockedTechnologies, nodeId];
-    const newUnlockedNodes = state.researchNodes.map(n => {
-      if (node.unlocks.includes(n.id)) {
-        return { ...n, unlocked: true };
-      }
-      return n;
-    });
-    
-    set({
-      unlockedTechnologies: newUnlockedTech,
-      researchNodes: newUnlockedNodes,
-    });
+    const technologies = Array.from(new Set([...state.unlockedTechnologies, nodeId]));
+    const nodes = state.researchNodes.map(n => n === node ? { ...n, progress: n.timeRequired, completed: true } : n);
+    set({ unlockedTechnologies: technologies, researchNodes: unlockResearch(nodes, technologies) });
   },
-  
+
   upgradeOffice: (upgrade) => {
     const state = get();
     const cost = {
@@ -1565,12 +1685,12 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
   },
 
   saveFloor: (site, items, surfaces) => {
-    const {office,employees}=get();
+    const {office}=get();
     const floors=officeSites(office.size);
     if(floors.length ? !floors.some(f=>f.id===site) : site!==0) return false;
     const floorPlans={...office.floorPlans};
     if(items) {
-      const required=corePieces(office,employees,site);
+      const required=corePieces(office,contributors(get()),site);
       if(new Set(items.map(p=>p.id)).size!==items.length ||
         items.filter(isCore).length!==required.length ||
         !required.every(p=>items.some(q=>q.id===p.id && q.kind===p.kind && p.w===q.w && p.d===q.d)) ||
@@ -1919,6 +2039,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     
     if (event.triggerCondition && !event.triggerCondition(state)) return;
     
+    if (!hasPlayableChoice(event, state)) return;
     set({ activeEvent: event });
   },
   
@@ -1928,8 +2049,9 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     if (!event || event.id !== eventId) return;
     
     const choice = event.choices.find(c => c.id === choiceId);
-    if (!choice) return;
-    
+    if (!choice || !availableToFounder(choice, state.founder?.origin) ||
+        choiceIssue(choice.effects, state.money, state.researchPoints, state.employees.length)) return;
+
     const firedEmployeeId = choice.effects.fireEmployee && state.employees.length > 0
       ? state.employees[Math.floor(Math.random() * state.employees.length)].id
       : null;
@@ -1962,7 +2084,15 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
         : current.projects,
       activeEvent: null,
       eventHistory: Array.from(new Set([...current.eventHistory, eventId])),
+      eventLog: [{ eventId, choiceId, day: current.daysPlayed }, ...current.eventLog].slice(0, decisionLimit),
+      dailyLogs: current.dailyLogs.map((log, i) => i === current.dailyLogs.length - 1
+        ? { ...log, events: [...(log.events ?? []), event.title + ' · ' + choice.label] } : log),
     }));
+    const fired = state.employees.find(e => e.id === firedEmployeeId);
+    showNotification(fired ? fired.name + ' left the company.' : choice.outcome ?? choice.label,
+      fired ? 'warning' : 'info', 4800);
+    get().syncStoryMilestones();
+    get().saveGame();
   },
 
   unlockAchievement: (achievementId) => {
@@ -1985,7 +2115,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
 
   syncStoryMilestones: () => {
     const state = get();
-    if (state.activeStoryMilestone) return;
+    if (state.activeStoryMilestone || state.activeEvent) return;
     const milestone = findNextStoryMilestone(state);
     if (!milestone) return;
     const claimed = get().claimStoryMilestone(
@@ -1999,25 +2129,22 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
   },
 
   dismissStoryMilestone: () => {
-    set({ activeStoryMilestone: null });
+    set({ activeStoryMilestone: null, ...deferIncident(get()) });
     get().syncStoryMilestones();
+    get().saveGame();
   },
 
-  dismissMonthlyReport: () => set({ monthlyReport: null }),
+  dismissMonthlyReport: () => {
+    set({ monthlyReport: null, ...deferIncident(get()) });
+    get().saveGame();
+  },
   
   trainEmployee: (employeeId, skill) => {
     const state = get();
     const employee = state.employees.find(e => e.id === employeeId);
     if (!employee || employee.career?.leaveUntil || employee.career?.request) return;
 
-    const trainingCosts: Record<keyof Employee['skills'], number> = {
-      development: 5000,
-      research: 5000,
-      creativity: 3000,
-      management: 4000,
-    };
-
-    const cost = trainingCosts[skill];
+    const cost = trainingCost(skill, state.founder);
     if (state.money < cost) return;
     if (employee.skills[skill] >= 10) return;
 
@@ -2045,6 +2172,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
         dailyChallengeProgress: { ...state.dailyChallengeProgress, train_employees: trainCount },
         weeklyChallengeProgress: { ...state.weeklyChallengeProgress, train_employees: weekTrainCount },
       });
+      get().saveGame();
     }
   },
   
@@ -2078,9 +2206,10 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
           : candidate
       ),
     });
+    get().saveGame();
     return true;
   },
-  
+
   addLegacyPoints: (amount) => set((state) => ({ legacyPoints: state.legacyPoints + amount })),
   
   prestigeReset: () => {
@@ -2094,7 +2223,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     const newPrestige = state.prestigeLevel + 1;
     const newLegacy = state.legacyPoints + legacyGain;
     const bonusMultiplier = 1 + newPrestige * 0.1;
-    get().initializeGame();
+    get().initializeGame(state.companyName, state.founder);
     set({
       prestigeLevel: newPrestige,
       legacyPoints: newLegacy,
@@ -2110,6 +2239,8 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
   saveGame: () => {
     const state = get();
     const saveData = {
+      companyName: state.companyName,
+      founder: state.founder,
       money: state.money,
       reputation: state.reputation,
       researchPoints: state.researchPoints,
@@ -2123,6 +2254,9 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       unlockedTechnologies: state.unlockedTechnologies,
       unlockedProjectTypes: state.unlockedProjectTypes,
       eventHistory: state.eventHistory,
+      eventLog: state.eventLog,
+      nextEventDay: state.nextEventDay,
+      activeEventId: state.activeEvent?.id ?? null,
       totalProjectsCompleted: state.totalProjectsCompleted,
       totalContractsCompleted: state.totalContractsCompleted,
       totalTrainingsDone: state.totalTrainingsDone,
@@ -2152,6 +2286,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       projectsCompletedThisDay: state.projectsCompletedThisDay,
       unlockedAchievements: state.unlockedAchievements,
       triggeredStoryMilestones: state.triggeredStoryMilestones,
+      activeStoryId: state.activeStoryMilestone?.id ?? null,
       dailyLogs: state.dailyLogs,
       monthlyReport: state.monthlyReport,
       version: '1.2',
@@ -2167,18 +2302,21 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       
       const data = JSON.parse(saveData);
       const daysPlayed = data.daysPlayed ?? 0;
+      const founder = restoreFounder(data.founder);
       const size: OfficeSizeId = officeOrder.includes(data.office?.size) ? data.office.size : 'hacker_den';
       
       set({
+        founder,
+        companyName: companyNameFrom(data.companyName) || defaultCompanyName,
         money: data.money,
         reputation: data.reputation,
-        researchPoints: data.researchPoints,
+        researchPoints: Math.max(0, data.researchPoints ?? 0),
         currentDate: new Date(data.currentDate),
         conversationId: null,
         employees: data.employees ?? [],
         departures: data.departures ?? [],
         projects: data.projects ?? [],
-        researchNodes: data.researchNodes ?? initialResearchNodes,
+        researchNodes: unlockResearch(data.researchNodes ?? initialResearchNodes, data.unlockedTechnologies ?? []),
         office: {
           level: officeOrder.indexOf(size) + 1,
           size,
@@ -2201,7 +2339,10 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
         unlockedTechnologies: data.unlockedTechnologies ?? [],
         unlockedProjectTypes: data.unlockedProjectTypes ?? ['chatbot-basic'],
         eventHistory: data.eventHistory ?? [],
-        activeEvent: null,
+        eventLog: restoreDecisions(data.eventLog, daysPlayed),
+        nextEventDay: data.nextEventDay ?? 5,
+        activeEvent: gameEvents.find(event => event.id === data.activeEventId &&
+          hasPlayableChoice(event, { founder, money: data.money, researchPoints: data.researchPoints, employees: data.employees ?? [] })) ?? null,
         totalProjectsCompleted: data.totalProjectsCompleted ?? 0,
         shippedProducts: data.shippedProducts ?? [],
         contracts: data.contracts ?? getInitialContracts(),
@@ -2234,7 +2375,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
         triggeredStoryMilestones: data.triggeredStoryMilestones ?? [],
         dailyLogs: data.dailyLogs ?? [],
         monthlyReport: data.monthlyReport ?? null,
-        activeStoryMilestone: null,
+        activeStoryMilestone: storyMilestones.find(m => m.id === data.activeStoryId) ?? null,
       });
 
       const loadedState = get();
@@ -2261,8 +2402,10 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     }
   },
   
-  initializeGame: () => {
+  initializeGame: (name, profile) => {
     set({
+      founder: profile ? { ...founderFrom(profile), journal: [] } : null,
+      companyName: companyNameFrom(name) || defaultCompanyName,
       money: 100000,
       reputation: 0,
       researchPoints: 0,
@@ -2306,6 +2449,8 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       legacyPoints: 0,
       activeEvent: null,
       eventHistory: [],
+      eventLog: [],
+      nextEventDay: 5,
       totalProjectsCompleted: 0,
       totalContractsCompleted: 0,
       totalTrainingsDone: 0,

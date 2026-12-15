@@ -1,4 +1,14 @@
+import type { Origin } from './founder';
+import { valleyIncidents } from './valleyIncidents';
+
+export interface EventDecision {
+  eventId: string;
+  choiceId: string;
+  day: number;
+}
+
 export interface EventGameState {
+  founder?: { origin: Origin } | null;
   money: number;
   reputation: number;
   employees: unknown[];
@@ -7,6 +17,9 @@ export interface EventGameState {
   office: { size: string };
   totalProjectsCompleted: number;
   eventHistory: string[];
+  eventLog?: EventDecision[];
+  daysPlayed?: number;
+  researchPoints?: number;
 }
 
 const getOfficeSize = (state: EventGameState) => state.office.size;
@@ -22,18 +35,22 @@ const hasSeenEvent = (state: EventGameState, id: string) => state.eventHistory.i
 const isEarlyStage = (state: EventGameState) => ['hacker_den', 'house'].includes(getOfficeSize(state));
 const isMidStage = (state: EventGameState) => ['small', 'half', 'medium'].includes(getOfficeSize(state));
 const isLateStage = (state: EventGameState) => ['large', 'building', 'campus'].includes(getOfficeSize(state));
-const isHostel = (state: EventGameState) => ['hacker_den', 'small'].includes(getOfficeSize(state));
+const isHostel = isEarlyStage;
 
 export interface GameEvent {
   id: string;
   title: string;
   description: string;
   probability: number;
+  repeatable?: boolean;
+  follows?: Pick<EventDecision, 'eventId' | 'choiceId'>;
   triggerCondition?: (state: EventGameState) => boolean;
   choices: {
     id: string;
     label: string;
     description?: string;
+    outcome?: string;
+    origin?: Origin;
     effects: {
       money?: number;
       reputation?: number;
@@ -46,7 +63,21 @@ export interface GameEvent {
   }[];
 }
 
+export type EventChoice = GameEvent['choices'][number];
+
+export function availableToFounder(choice: EventChoice, origin?: Origin) {
+  return !choice.origin || choice.origin === origin;
+}
+
+export function choiceIssue(effects: EventChoice['effects'], cash: number, points: number, teamSize: number) {
+  if ((effects.money ?? 0) < -Math.max(0, cash)) return 'Insufficient cash';
+  if ((effects.researchPoints ?? 0) < -Math.max(0, points)) return 'Insufficient research points';
+  if (effects.fireEmployee && !teamSize) return 'No employees';
+  return null;
+}
+
 export const gameEvents: GameEvent[] = [
+  ...valleyIncidents,
   {
     id: 'pool-all-nighter',
     title: 'Poolside All-Nighter',

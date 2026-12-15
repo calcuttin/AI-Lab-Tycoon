@@ -1,3 +1,5 @@
+import { founderLook, type ModelPortrait } from "../data/founderLooks";
+import {surfaceBytes} from "./employeeSurface";
 import * as THREE from "three";
 import { inflateSync } from "three/addons/libs/fflate.module.js";
 import template from "./employeeMesh.json";
@@ -132,11 +134,16 @@ function fitHead(f: Features, p: THREE.Vector3, part?: Part, material?: string) 
   p.y += (y-712)*(f.lower-1)*smoothstep(712-y,0,42);
 }
 
-function anatomy(id: string, portrait?: number) {
-  const look = staffAppearance(id, portrait);
+function anatomy(id: string, portrait?: ModelPortrait) {
+  const photo = typeof portrait === "string" ? founderLook(portrait) : undefined;
+  const base = typeof portrait === "number" ? portrait : photo?.face;
+  if (photo) id += "/" + portrait;
+  const look = staffAppearance(id, base);
+  if (photo) Object.assign(look, { glasses: photo.glasses, shirt: photo.shirt });
   const seed = identitySeed(id);
-  const tile = portrait ?? -1;
-  const f = portraitFeatures(id, portrait);
+  const tile = base ?? -1;
+  const f = portraitFeatures(id, base);
+  if (photo) Object.assign(f, { hair: photo.hair, style: photo.style, beard: photo.beard, bangs: false });
   // A fully expanded campus can outgrow the 50 available portraits.
   // Small, stable offsets keep the likeness if two hires share a tile.
   const variation = identitySeed(id + "/sculpt");
@@ -148,10 +155,13 @@ function anatomy(id: string, portrait?: number) {
   f.tilt += offset(20) * .85;
   f.spacing += offset(25) * 1.1;
   const narrow = [0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,35,37,39,41,43,46,48,49].includes(tile);
-  const neckline = !f.style ? (seed%2 ? "knit" : "open") : tile===7 ? "hood" :
-    [2,6,11,14,19,24,26,28,31,38,40,43,48].includes(tile) ? "knit" : "open";
+  const neckline = photo?.neckline ?? (!f.style ? (seed%2 ? "knit" : "open") : tile===7 ? "hood" :
+    [2,6,11,14,19,24,26,28,31,38,40,43,48].includes(tile) ? "knit" : "open");
   const parts: Part[] = ["base",neckline,neckline==="open" && seed%3!==1 ? "rolled" : "long",
     "features", f.smile>=5 ? "grin" : "smile", ...hairstyle(f,look.cut)];
+  if (neckline==="open" && seed%4!==2)parts.push("pocket");
+  if (parts.includes("rolled") && seed%2===0)parts.push("watch");
+  if (photo?.accessory === "cap") parts.push("cap");
   if (f.bangs) parts.push("fringe");
   if (look.glasses) parts.push(f.square ? "square" : "glasses");
   if (f.beard >= 2) parts.push("beard");
@@ -169,6 +179,7 @@ function anatomy(id: string, portrait?: number) {
   const palette = template.materials.map(name => new THREE.Color(colors[name]).multiplyScalar(
     name === "lock" ? 1.53 : name === "hem" || name === "ear" ? .69 : 1));
   const width = (narrow ? .845 : .96) + ((seed>>>5)%9-4)*.012;
+  const waist=offset(4)*.095, shoulders=offset(12)*.059;
   const height = (narrow ? .96 : 1.02) + ((seed>>>9)%9-4)*.008;
   const point = new THREE.Vector3();
   function scale(x: number,y: number,z: number,part?: Part,material?: string) {
@@ -178,6 +189,12 @@ function anatomy(id: string, portrait?: number) {
       fitHead(f,point,part,material);
     }
     point.x *= lerp(lerp((width+1)/2,width,smoothstep(y,50,300)),1,head);
+    // Independent shoulder span and waist fullness. Apply the same fit to
+    // the sleeve pivots and pattern pieces to keep the joint sockets seated.
+    const chest=shoulders*bell(y-465,112);
+    const middle=waist*bell(y-168,159)*bell(x,162);
+    point.x*=1+chest+middle;
+    point.z*=1+middle*.74;
     point.y *= height;
     point.z *= lerp((width+1)/2,1,head);
     return point.multiplyScalar(.001);
@@ -191,7 +208,9 @@ function tintFace(body: ReturnType<typeof anatomy>, x: number, y: number, z: num
   const cheek = bell(a-52,25)*bell(y-682,17);
   const socket = bell(a-36,26)*bell(y-717,15);
   const crease = bell(a-45,20)*bell(y-696,3)+bell(a-34,4)*bell(y-656,13);
-  const shade = (.92+.08*smoothstep(y,604,665))*(1-.115*socket-.065*f.age*crease);
+  const underNose=bell(x,15)*bell(y-668,3);
+  const temple=bell(a-69,15)*bell(y-729,27);
+  const shade = (.85+.15*smoothstep(y,604,662))*(1-.159*socket-.053*f.age*crease-.13*underNose-.075*temple);
   colors[offset] *= shade*(1+cheek*.07);
   colors[offset+1] *= shade*(1-cheek*.10);
   colors[offset+2] *= shade*(1-cheek*.1);
@@ -218,6 +237,7 @@ function geometryFor(body: ReturnType<typeof anatomy>) {
   const count = streams.reduce((n,p) => n+p.vertices.byteLength/10,0);
   const indices = new Uint16Array(streams.reduce((n,p)=>n+p.triangles.length,0));
   const pos = new Float32Array(count*3), colors = new Float32Array(count*3);
+  const tailoring=new Uint8Array(count*4);
   const skin = new Uint8Array(count*4), weights = new Float32Array(count*4);
   const { palette, scale } = body;
   let i=0, j=0;
@@ -237,18 +257,27 @@ function geometryFor(body: ReturnType<typeof anatomy>) {
       const x=vertices.getInt16(k,true)/4, y=vertices.getInt16(k+2,true)/4, z=vertices.getInt16(k+4,true)/4;
       const swatch=vertices.getUint8(k+9);
       const material=template.materials[swatch];
+      tailoring.set(surfaceBytes(material),i*4);
       scale(x,y,z,part,material).toArray(pos,i*3);
       skin[4*i]=vertices.getUint8(k+6);
       skin[4*i+1]=vertices.getUint8(k+7);
       weights[4*i+1]=vertices.getUint8(k+8)/255;
       weights[4*i]=1-weights[4*i+1];
       palette[swatch].toArray(colors,i*3);
+      if (material==="hair"||material==="lock"){
+        const strand=.99+.16*Math.sin(x*.62+z*.74)+.11*Math.cos(x*.13+y*.041);
+        for(let c=0;c<3;c++)colors[i*3+c]*=strand;
+      }else if(material==="shirt" || material==="denim"){
+        const folds=.975+.05*Math.sin(31*x+61*y+7*z)-.095*bell(y-93,27)-.13*bell(y-204,23)*bell(Math.abs(x)-190,56);
+        for(let c=0;c<3;c++)colors[i*3+c]*=folds;
+      }
       if (material==="face" && z>16) tintFace(body,x,y,z,colors,i*3);
     }
   }
   const g = new THREE.BufferGeometry();
   g.setIndex(new THREE.BufferAttribute(indices,1));
   g.setAttribute("position",new THREE.BufferAttribute(pos,3));
+  g.setAttribute("tailoring",new THREE.BufferAttribute(tailoring,4,true));
   g.setAttribute("color",new THREE.BufferAttribute(colors,3));
   g.setAttribute("skinIndex",new THREE.BufferAttribute(skin,4));
   g.setAttribute("skinWeight",new THREE.BufferAttribute(weights,4));
@@ -256,7 +285,7 @@ function geometryFor(body: ReturnType<typeof anatomy>) {
   return g;
 }
 
-export function employeeRig(o: OfficeObjects, parent: THREE.Group, id: string, portrait?: number) {
+export function employeeRig(o: OfficeObjects, parent: THREE.Group, id: string, portrait?: ModelPortrait) {
   const body = anatomy(id,portrait);
   const material = o.staffMaterial();
   const mesh = new THREE.SkinnedMesh(geometryFor(body),material);
@@ -277,6 +306,29 @@ export function employeeRig(o: OfficeObjects, parent: THREE.Group, id: string, p
   mesh.bind(new THREE.Skeleton(Object.values(joints)));
   // Allow for hands raised, seated poses and a complete running stride.
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0,1,0),1.45);
+  if (typeof portrait === "string") {
+    const { accessory } = founderLook(portrait);
+    const fabric = (bone: THREE.Bone, x:number,y:number,z:number,w:number,h:number,d:number,color:string) => {
+      const part = o.sphere(bone,x,y,z,1,color);
+      part.scale.set(w,h,d);
+      part.userData.unbatched = true;
+      return part;
+    };
+    if (accessory === "phones") {
+      for (const side of [-1,1]) fabric(joints.neck,side*.095,.018,.056,.036,.066,.059,"#17191e");
+      fabric(joints.neck,0,.033,-.069,.13,.028,.044,"#24242a");
+    } else if (accessory && accessory !== "cap") {
+      const cloth = accessory === "beanie" ? "#39342f" : accessory === "turban" ? "#162e52" : "#34353c";
+      fabric(joints.head,0,.146,-.018,.116,.103,.131,cloth);
+      for (const side of [-1,1]) {
+        fabric(joints.head,side*.041,.136,-.008,.083,.042,.131,cloth).rotation.z = side*(accessory === "turban" ? .39 : .05);
+        if (accessory === "scarf") {
+          fabric(joints.head,side*.089,.067,-.035,.04,.115,.107,cloth);
+          fabric(joints.neck,side*.024,.027,.012,.109,.062,.106,cloth).rotation.z=side*.35;
+        }
+      }
+    }
+  }
   parent.add(mesh);
   return {mesh,joints,height:body.height,features:body.f};
 }

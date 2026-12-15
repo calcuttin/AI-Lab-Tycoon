@@ -1,7 +1,10 @@
+import { standardWorkspace } from "../data/workspace";
+import { contributors, founderId } from "../data/contributors";
+import { useOfficeWalls } from "../hooks/useOfficeWalls";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { catalog, corePieces, displayName, starterFurniture, fixture, furnish, isCore, isRoom, isWall, type Piece, type Tool } from "../data/floorPlan";
+import { catalog, displayName, fixture, isCore, isRoom, isWall, type Piece, type Tool } from "../data/floorPlan";
 import { defaultDesign, materials, type Finish, type Surfaces } from "../data/officeStyles";
-import { inspectPlan } from "../data/walkGrid";
+import { inspectPlan, furnishedFloor } from "../data/walkGrid";
 import { createStudio } from "../scene/studio";
 import { useGameStore } from "../store/gameStore";
 import { ownership } from "../store/investors";
@@ -23,6 +26,7 @@ const tips:Partial<Record<Piece["kind"],string>>={
 };
 const targets:Record<keyof Surfaces,string>={floor:"Floor",walls:"Walls",trim:"Trim"};
 function parts(p:Piece):Partial<Record<Part,string>>{
+  if(p.suite)return {body:"Equipment", detail:"Detail", base:"Base", panel:"Walls", frame:"Frame"};
   if(isRoom(p))return {
     body:({private:"Desk",lounge:"Sofa",kitchen:"Cabinets"} as Record<string,string>)[p.kind]??"Table",
     detail:p.kind==="lounge"?"Cushions":p.kind==="kitchen"?"Counter":"Chair",
@@ -33,14 +37,15 @@ function parts(p:Piece):Partial<Record<Part,string>>{
   if(p.kind==="sofa")return {body:"Sofa",detail:"Cushions",base:"Rug"};
   if(p.kind==="plant")return {body:"Planter"};
   if(p.kind==="board")return {body:"Stand",detail:"Board"};
-  return {body:"Body",detail:"Detail",base:"Mat"};
+  return {body:"Body",detail:"Detail",base:"Frame"};
 }
 export default function OfficeStudio({site,title,wins,close}:{site:number;title:string;wins:number;close:()=>void}){
   const [state]=useState(useGameStore.getState);
-  const {office,employees,funding,totalProjectsCompleted}=state;
+  const {office,funding,totalProjectsCompleted}=state;
+  const [employees]=useState(()=>contributors(state));
   const {size}=office;
   const [history,setHistory]=useState<Draft[]>(()=>[{
-    items:furnish(size,corePieces(office,employees,site),office.floorPlans?.[site]??starterFurniture(size)),
+    items:furnishedFloor(office,employees,site),
     surfaces:office.finishes?.[site]?.surfaces??office.design?.surfaces??{},
   }]);
   const [index,setIndex]=useState(0);
@@ -53,6 +58,7 @@ export default function OfficeStudio({site,title,wins,close}:{site:number;title:
   const [message,notify]=useState("");
   const [failed,setFailed]=useState(false);
   const viewport=useRef<HTMLDivElement>(null);
+  const {opaque,toggle:toggleWalls}=useOfficeWalls();
   const studio=useRef<ReturnType<typeof createStudio>>(null);
   const tray=useRef<number|null>(null);
   const focus=items.find(p=>p.id===id);
@@ -94,7 +100,9 @@ export default function OfficeStudio({site,title,wins,close}:{site:number;title:
     if(!game.isPaused)game.togglePause();
     try {
       studio.current=createStudio(viewport.current!,{
-        size,upgrades:office.installedUpgrades,employees:employees.map(e=>({...e,working:state.projects.some(p=>p.team.includes(e.id))})),
+        size,companyName:state.companyName,upgrades:office.installedUpgrades,
+        employees:employees.map(e=>({...e,working:e.id===founderId || state.projects.some(p=>p.team.includes(e.id)),
+          workspace:e.id===founderId ? state.founder?.workspace??standardWorkspace : undefined})),
         design:office.design??defaultDesign,night:!!office.design?.night,assignments:office.assignments,finishes:office.finishes,
         floorPlans:{[site]:initial.items},launches:totalProjectsCompleted,wins,rounds:funding.deals.length,stake:ownership(funding.deals),
       },site,{select:id=>onSelect(id),move:p=>onMove(p),message:notify});
@@ -104,6 +112,7 @@ export default function OfficeStudio({site,title,wins,close}:{site:number;title:
       if(!game.isPaused&&useGameStore.getState().isPaused)game.togglePause();
     };
   },[office,employees,funding,initial,site,size,totalProjectsCompleted,wins,state]);
+  useEffect(()=>{studio.current?.setWalls(opaque);},[opaque,office,employees,funding,initial,site,size,totalProjectsCompleted,wins,state]);
   useEffect(()=>{studio.current?.sync(items,surfaces,id,tool);},[items,surfaces,id,tool]);
   function save(){
     if(useGameStore.getState().saveFloor(site,items,surfaces))close();
@@ -125,6 +134,7 @@ export default function OfficeStudio({site,title,wins,close}:{site:number;title:
         <div className="studio-camera">
           <button onClick={()=>studio.current?.reset()}>Perspective</button>
           <button onClick={()=>studio.current?.reset(true)}>Top view</button>
+          <button aria-pressed={opaque} onClick={toggleWalls} title={opaque?"Return to cutaway":"Show four opaque walls"}>4 walls</button>
           <button aria-label="Zoom out" onClick={()=>studio.current?.zoom(1.2)}>−</button>
           <button aria-label="Zoom in" onClick={()=>studio.current?.zoom(.83)}>+</button>
         </div>

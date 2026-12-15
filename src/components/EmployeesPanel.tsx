@@ -4,7 +4,9 @@ import {
   calculateUpgradeBonuses,
   type Employee,
 } from "../store/gameStore";
-import { generateRandomEmployee } from "../data/recruiting";
+import { signingTerms } from '../data/founder';
+import Background from './Background';
+import { generateRandomEmployee, roles, type CandidateSource } from "../data/recruiting";
 import { getCharacter } from "../data/characters";
 import { getLayoutById } from "../data/officeLayouts";
 import { Button, Badge, Modal, PageHeader } from "./ui/Primitives";
@@ -49,24 +51,47 @@ export default function EmployeesPanel({ navigate }: { navigate?: (view: View) =
   const office = useGameStore((s) => s.office);
   const projects = useGameStore((s) => s.projects);
   const money = useGameStore((s) => s.money);
+  const founder = useGameStore(s => s.founder);
+  const launches = useGameStore(s => s.totalProjectsCompleted);
+  const experienced = office.level >= 3 || launches >= 2 || day >= 60;
+  const canRefer = founder && (founder.origin !== 'operator' || experienced);
+  const [source, setSource] = useState<CandidateSource>('all');
   const [shortlist, setShortlist] = useState(() => {
     const list: Employee[] = [];
-    while (list.length < 3) list.push(generateRandomEmployee([...employees, ...list]));
+    // Start with a builder, a lab specialist and a wildcard.
+    for (const role of ['engineer', 'researcher', roles[2 + Math.floor(Math.random() * 3)]] as const) {
+      const staff = [...employees, ...list];
+      const search = { founder, experienced,
+        source: canRefer && !list.length ? 'network' as const : 'all' as const };
+      let recruit = generateRandomEmployee(staff, role, search);
+      for (let i = 0; i < 5 && list.some(p => personality(p) === personality(recruit)); i++) {
+        recruit = generateRandomEmployee(staff, role, search);
+      }
+      list.push(recruit);
+    }
     return list;
   });
+  const [filter, setFilter] = useState<Employee['role'] | ''>('');
   const [candidate, setCandidate] = useState<Employee | null>(null);
   const [departure, setDeparture] = useState<Employee | null>(null);
   const capacity =
     getLayoutById(office.size)!.baseCapacity +
     calculateUpgradeBonuses(office.installedUpgrades).capacity;
   const payroll = employees.reduce((sum, e) => sum + e.salary, 0);
+  const terms = candidate && signingTerms(candidate, founder);
+  const findCandidate = (role: Employee['role'] | '', pool = source) => {
+    setSource(pool);
+    setFilter(role);
+    const staff = [...employees, ...shortlist];
+    if (candidate && !staff.includes(candidate)) staff.push(candidate);
+    setCandidate(generateRandomEmployee(staff, role || undefined, { founder, experienced, source: pool }));
+  };
   const hire = () => {
     if (!candidate || employees.length >= capacity) return;
     const state = useGameStore.getState();
-    if (!state.spendMoney(candidate.salary)) return;
-    state.addEmployee(candidate);
+    if (!state.hireCandidate(candidate)) return;
     if (shortlist.includes(candidate)) {
-      setShortlist(shortlist.map(e => e === candidate ? generateRandomEmployee([...employees, ...shortlist]) : e));
+      setShortlist(shortlist.map(e => e === candidate ? generateRandomEmployee([...employees, ...shortlist], e.role, { founder, experienced }) : e));
     }
     setCandidate(null);
     showNotification(
@@ -84,7 +109,7 @@ export default function EmployeesPanel({ navigate }: { navigate?: (view: View) =
           <Button
             icon="plus"
             variant="primary"
-            onClick={() => setCandidate(generateRandomEmployee([...employees, ...shortlist]))}
+            onClick={() => findCandidate(filter)}
           >
             Find talent
           </Button>
@@ -126,6 +151,7 @@ export default function EmployeesPanel({ navigate }: { navigate?: (view: View) =
             return (
               <article className="employee-card" key={employee.id}>
                 <Identity employee={employee} />
+                <Background person={employee} />
                 <div className="person-tag">{personality(employee).name} · {Math.round(lifeOf(employee).energy)}% energy</div>
                 <p className="employee-quote">“{thought(employee, day, projects)}”</p>
                 <Badge tone={project ? "green" : "amber"}>
@@ -167,24 +193,52 @@ export default function EmployeesPanel({ navigate }: { navigate?: (view: View) =
             {shortlist.map((person) => (
               <article className="employee-card" key={person.id}>
                 <Identity employee={person} />
+                <Background person={person} />
+                {founder && signingTerms(person, founder).discount > 0 && <Badge tone="green">Founder referral</Badge>}
                 <p className="employee-quote">“{personality(person).voice}”</p>
                 <Skills employee={person} />
                 <div className="employee-footer">
                   <span>${person.salary.toLocaleString()} / month</span>
-                  <Button onClick={() => setCandidate(person)} aria-label={`Meet ${person.name}`}>Meet {person.name.split(" ")[0]}</Button>
+                  <Button onClick={() => { setFilter(''); setSource('all'); setCandidate(person); }} aria-label={`Meet ${person.name}`}>Meet {person.name.split(" ")[0]}</Button>
                 </div>
               </article>
             ))}
           </div>
         </section>
       )}
-      {candidate && (
+      {candidate && terms && (
         <Modal
           title="Your next co-conspirator"
           onClose={() => setCandidate(null)}
         >
-          <div className="modal-body">
-            <Identity employee={candidate} />
+          <div className="modal-body recruit-profile">
+            <div className="recruit-search">
+              <label className="recruit-filter">
+                Find by role
+                <select value={filter} onChange={e => findCandidate(e.target.value as typeof filter)}>
+                  <option value="">All roles</option>
+                  {roles.map(role => <option key={role} value={role}>{role[0].toUpperCase() + role.slice(1)}</option>)}
+                </select>
+              </label>
+              <label className="recruit-filter">
+                Talent pool
+                <select value={source} onChange={e => findCandidate(filter, e.target.value as CandidateSource)}>
+                  <option value="all">All candidates</option>
+                  <option value="campus">Campus recruits</option>
+                  <option value="startup" disabled={!experienced}>Startup alumni</option>
+                  {founder && <option value="network" disabled={!canRefer}>My network</option>}
+                </select>
+              </label>
+            </div>
+            {!experienced && <small className="recruit-note">Startup alumni join the pool at Sunset Works, after two launches or on day 61.</small>}
+            <div className="recruit-heading">
+              <Identity employee={candidate} />
+              <Background person={candidate} details />
+            </div>
+            {(terms.discount > 0 || terms.morale > 0) && <div className="founder-benefit">
+              {terms.discount > 0 && <div>{founder?.network} connection · {terms.discount}% off signing</div>}
+              {terms.morale > 0 && <div>Mentor program · +{terms.morale} starting morale</div>}
+            </div>}
             <p className="person-tag">{personality(candidate).name} · {candidate.traits.join(" · ") || candidate.role}</p>
             <p>{personality(candidate).bio}</p>
             <p className="employee-quote">“{personality(candidate).voice}”</p>
@@ -192,7 +246,7 @@ export default function EmployeesPanel({ navigate }: { navigate?: (view: View) =
             <div className="bonus-list">
               <div>
                 <span>Signing cost</span>
-                <strong>${candidate.salary.toLocaleString()}</strong>
+                <strong>${terms.cost.toLocaleString()}</strong>
               </div>
               <div>
                 <span>Monthly salary</span>
@@ -200,7 +254,7 @@ export default function EmployeesPanel({ navigate }: { navigate?: (view: View) =
               </div>
               <div>
                 <span>Starting morale</span>
-                <strong>{candidate.morale}%</strong>
+                <strong>{candidate.morale + terms.morale}%</strong>
               </div>
             </div>
             {employees.length >= capacity && (
@@ -209,17 +263,17 @@ export default function EmployeesPanel({ navigate }: { navigate?: (view: View) =
                 hiring.
               </p>
             )}
-            {money < candidate.salary && (
+            {money < terms.cost && (
               <p>You need more cash to cover the signing cost.</p>
             )}
             <div className="modal-actions">
-              <Button onClick={() => setCandidate(generateRandomEmployee([...employees, ...shortlist]))}>
+              <Button onClick={() => findCandidate(filter)}>
                 Next candidate
               </Button>
               <Button
                 variant="primary"
                 disabled={
-                  money < candidate.salary || employees.length >= capacity
+                  money < terms.cost || employees.length >= capacity
                 }
                 onClick={hire}
               >
