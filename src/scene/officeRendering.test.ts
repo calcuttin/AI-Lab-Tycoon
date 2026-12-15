@@ -51,8 +51,10 @@ it.each(officeLayouts)("keeps $name floor colour, relief and roughness aligned",
 it("shares grain data across offices but releases GPU resources independently",()=>{
   const a=kit(),b=kit();
   const left=surfaceMaps(a,"oak"),right=surfaceMaps(b,"oak");
-  expect(left.map).not.toBe(right.map);
-  expect(left.map.image.data).toBe(right.map.image.data);
+  // Check identity before handing values to Vitest so it doesn't diff
+  // half a megabyte of pixels for two distinct texture instances.
+  expect(Object.is(left.map,right.map)).toBe(false);
+  expect(Object.is(left.map.image.data,right.map.image.data)).toBe(true);
   const disposed=vi.spyOn(right.map,"dispose");
   a.dispose(new THREE.Group());
   expect(disposed).not.toHaveBeenCalled();
