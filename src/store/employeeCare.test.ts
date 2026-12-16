@@ -3,6 +3,7 @@ import { useGameStore as game, type Employee, type Project } from "./gameStore";
 import { advanceCare, jobTitle } from "./employeeCare";
 import { lifeOf, officeMoments, onboard } from "./teamStories";
 import { generateRandomEmployee } from "../data/recruiting";
+import { savedCharacter } from "./savedCharacter";
 
 const state = game.getState;
 const employee: Employee = { id: "a", name: "Casey Lee", role: "engineer", traits: [],
@@ -51,6 +52,15 @@ it("only saves gameplay fields for each generated character, including nested me
   expect(localStorage.getItem("aiLabTycoonSave")).not.toContain("discard-on-save");
   expect(state().loadGame()).toBe(true);
   expect(state().employees).toEqual([person]);
+});
+
+it("rejects malformed payroll and external portrait references in legacy character data", () => {
+  const invalid = { ...employee, salary: "invalid", portrait: 51, portraitId: "other.png" };
+  const restored = savedCharacter(invalid as unknown as Employee);
+  expect(restored.salary).toBe(0);
+  expect(restored.portrait).toBeUndefined();
+  expect(restored.portraitId).toBeUndefined();
+  expect(restored.role).toBe(employee.role);
 });
 
 it("honors a pay review once, including after reloading a pending request", () => {

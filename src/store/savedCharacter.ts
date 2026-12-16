@@ -1,4 +1,6 @@
 import type { Employee } from './gameStore';
+import { roles } from '../data/recruiting';
+import { staffPortraitIds } from '../data/staffPortraits';
 
 // Only persist the simulation's scalar fields. A legacy save or an extension
 // can attach extra properties even to a nested object such as a request.
@@ -13,11 +15,19 @@ function fields<T extends object, K extends ScalarKey<T>>(source: T, ...keys: K[
 }
 
 export function savedCharacter(person: Employee): Employee {
-  const { life, career, experience } = person;
+  const { life, career, experience, portrait } = person;
+  // Legacy records may predate the typed catalog. Only accept game currency
+  // as a number and portrait references that resolve to a built-in asset.
   return {
-    ...fields(person, 'id', 'name', 'role', 'salary', 'morale', 'portrait', 'portraitId'),
+    id: typeof person.id === 'string' ? person.id : String(person.id),
+    name: typeof person.name === 'string' ? person.name : 'Teammate',
+    role: roles.includes(person.role) ? person.role : 'intern',
+    salary: Number.isFinite(person.salary) ? Math.max(0, Math.round(person.salary)) : 0,
+    morale: Number.isFinite(person.morale) ? person.morale : 70,
+    portrait: portrait !== undefined && Number.isInteger(portrait) && portrait >= 0 && portrait < 50 ? portrait : undefined,
+    portraitId: person.portraitId && staffPortraitIds.find(id => id === person.portraitId),
     skills: fields(person.skills, 'development', 'research', 'creativity', 'management'),
-    traits: person.traits.filter(trait => typeof trait === 'string'),
+    traits: (person.traits ?? []).filter(trait => typeof trait === 'string'),
     experience: experience && fields(experience, 'school', 'field', 'community', 'formerStartup', 'previousWork'),
     life: life && {
       ...fields(life, 'joined', 'energy', 'launches'),
