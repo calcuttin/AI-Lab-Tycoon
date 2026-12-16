@@ -78,6 +78,7 @@ export default function GameScreen({
     return () => { document.title = gameTitle; };
   }, [companyName]);
   const reading = showFounder || renaming || !!screening || talking || hasEvent || hasStory || hasReport || meetingOpen;
+  const daySeconds = useGameStore(s => s.daySeconds);
   const gameSpeed = useGameStore((state) => state.gameSpeed);
   const isPaused = useGameStore((state) => state.isPaused);
 
@@ -90,7 +91,7 @@ export default function GameScreen({
     const timeSystem = getTimeSystem();
     if (!reading) timeSystem.start();
     return () => timeSystem.stop();
-  }, [gameSpeed, isPaused, reading]);
+  }, [gameSpeed, isPaused, reading, daySeconds]);
 
   const renderView = () => {
     const panel = (() => {
@@ -114,7 +115,7 @@ export default function GameScreen({
         case "policies":
           return <PoliciesPanel />;
         case "contracts":
-          return <ContractsPanel />;
+          return <ContractsPanel onFounder={() => setShowFounder(true)} />;
         case "achievements":
           return <AchievementsPanel />;
         default:

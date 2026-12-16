@@ -9,6 +9,8 @@ import {
 import type { Project } from '../store/gameStore';
 import { projectTypes } from '../data/projectTypes';
 import { computeProjectDailyProgress } from '../store/projectProgress';
+import { labSchedule, minimumStaff } from '../store/labSchedule';
+import { useWorkload } from './useWorkload';
 
 export interface TeamImpact {
   dailyProgress: number;
@@ -16,11 +18,14 @@ export interface TeamImpact {
   morale: number;
   etaDays: number | null;
   expectedQuality: number;
+  missing: number;
+  allocation: ReadonlyMap<string, number>;
 }
 
 export function useTeamAssignment(project: Project | null) {
   const employees = useContributors();
-  const projects = useGameStore((state) => state.projects);
+  const workload = useWorkload();
+  const { projects } = workload;
   const policy = useGameStore((state) => state.policy);
   const office = useGameStore((state) => state.office);
   const updateProject = useGameStore((state) => state.updateProject);
@@ -64,19 +69,13 @@ export function useTeamAssignment(project: Project | null) {
   const getTeamImpact = useCallback(
     (proj: Project): TeamImpact => {
       const team = employees.filter((e) => !e.career?.leaveUntil && proj.team.includes(e.id));
-      if (team.length === 0) {
-        return {
-          dailyProgress: 0,
-          qualityPerDay: 0,
-          morale: 0,
-          etaDays: null,
-          expectedQuality: proj.quality,
-        };
-      }
-
+      const missing = Math.max(0, minimumStaff(proj) - team.length);
       const roomBonuses = calculateRoomBonuses(office.rooms);
       const slotBonuses = calculateUpgradeBonuses(office.installedUpgrades || []);
       const combinedBonuses = computeCombinedBonuses(roomBonuses, slotBonuses);
+      const schedule = labSchedule({
+        ...workload, projects: [...workload.projects.filter(p => p.id !== proj.id), proj],
+      }, combinedBonuses.researchBonus);
       const progress = computeProjectDailyProgress(
         proj,
         team,
@@ -84,18 +83,16 @@ export function useTeamAssignment(project: Project | null) {
         office.upgrades.computers,
         combinedBonuses,
         roomBonuses,
+        schedule,
       );
-      const avgMorale = team.reduce((sum, employee) => sum + employee.morale, 0) / team.length;
-
       return {
-        dailyProgress: progress.dailyProgress,
-        qualityPerDay: progress.qualityPerDay,
-        morale: avgMorale,
-        etaDays: progress.etaDays,
-        expectedQuality: progress.expectedQuality,
+        ...progress,
+        missing,
+        morale: team.reduce((sum, employee) => sum + employee.morale, 0) / Math.max(1, team.length),
+        allocation: schedule.projectShares,
       };
     },
-    [employees, office, policy],
+    [employees, office, policy, workload],
   );
 
   return {

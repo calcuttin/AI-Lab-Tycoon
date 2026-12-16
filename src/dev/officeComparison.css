@@ -1,0 +1,90 @@
+.office-comparison {
+  --photo:clamp(105px,min(21vw,31dvh),340px);
+  background:#141a17;color:#f2f2e9;
+  display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100dvh;min-height:470px;
+  padding:0 clamp(12px,2.3vw,40px);
+}
+.office-comparison :is(header,footer,nav,footer div) {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.office-comparison :is(header,footer){justify-content:space-between;padding:clamp(10px,2dvh,24px) 0}
+.office-comparison small {display:block;text-transform:uppercase;color:#c4dc9a;letter-spacing:.15em;font-size:11px;font-weight:650}
+.office-comparison h1 {font-size:clamp(20px,2.2vw,34px);font-weight:550;letter-spacing:-.04em;line-height:1.3}
+.office-comparison button {cursor:pointer;color:inherit;padding:9px 15px;border:1px solid #48544c;border-radius:9px;font-weight:550;line-height:1.3}
+.office-comparison button:hover {background:#344038}
+.office-comparison button[aria-pressed=true]{background:#d0e8a9;color:#142019;border-color:#d0e8a9}
+.office-comparison section {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:clamp(15px,2.4vw,42px);min-height:0}
+.office-lens {overflow:hidden;border-radius:13px;background:#232923;position:relative}
+.office-lens canvas {position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+.office-lens canvas:active{cursor:grabbing}
+.office-comparison aside {display:flex;flex-direction:column;justify-content:center;gap:1.45dvh}
+.office-comparison aside button {overflow:hidden;display:grid;padding:0;text-align:left;min-height:0;width:var(--photo)}
+.office-comparison aside .employee-avatar {border-radius:0;display:block;width:100%;height:auto;aspect-ratio:1}
+.office-comparison aside button span+span {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:8px 10px;gap:2px}
+.office-comparison em {font-style:normal;font-size:12px;text-transform:capitalize;opacity:.75}
+.office-comparison footer p {color:#b5beb6;font-size:13px}
+@media (max-width:840px),(max-height:665px){
+  .office-comparison footer p,.office-comparison em {display:none}
+  .office-comparison button {padding:8px 10px;font-size:13px}
+  .office-comparison aside small {font-size:9px}
+}
+@media (max-width:619px){
+  .office-comparison {min-height:510px}
+  .office-comparison section {grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto;gap:10px}
+  .office-comparison aside {flex-direction:row}
+  .office-comparison aside small {display:none}
+  .office-comparison aside button {width:50%;grid-template-columns:min(19vw,12dvh) 1fr;align-items:center}
+  .office-comparison :is(nav,footer div) {gap:5px}
+  .office-comparison button {padding:8px;font-size:12px}
+}
+@media (max-aspect-ratio:1/1) {
+  .office-comparison .together {grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto;gap:16px}
+  .office-comparison .together aside {flex-direction:row}
+  .office-comparison .together aside small {display:none}
+  .office-comparison .together aside button {display:grid;grid-template-columns:min(23vw,22dvh) 1fr;width:50%;align-items:center}
+  .office-comparison .together aside button span+span {justify-content:center}
+}
+.office-comparison dialog {margin:auto;background:#141a17;color:inherit;border:1px solid #48544c;border-radius:14px}
+.office-comparison dialog::backdrop {background:#09110ddc}
+.office-comparison dialog img {width:min(94vw,96dvh,1400px)}
+.office-comparison dialog div {display:flex;align-items:center;justify-content:space-between;padding:10px 16px}
+.office-comparison dialog a {color:#d0e8a9;font-weight:600}
+
+/* Leave room for two rows of square portraits on short laptop displays. */
+.office-comparison .headshot-stage {
+  container-type:size;
+  display:grid;place-items:center;
+  grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+}
+.headshot-gallery:not([hidden]) {
+  --gap:clamp(6px,1.4vw,16px);
+  width:min(100%,calc(150cqh - 211px));
+  display:grid;gap:var(--gap);
+  text-align:center;
+}
+.office-comparison .headshot-gallery nav {
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;
+  margin-bottom:4px;
+}
+.headshot-gallery nav button {font-size:clamp(12px,1.7vw,14px);padding:9px 4px}
+.headshot-row {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap)}
+.headshot-row small {font-size:clamp(9px,1.4vw,12px);letter-spacing:.11em}
+.headshot-reference,.headshot-row button {
+  position:relative;width:100%;min-width:0;aspect-ratio:1;overflow:hidden;
+  border-radius:10px;background:#242e28;
+}
+.office-comparison .headshot-row button {border:0;padding:0;cursor:zoom-in}
+.headshot-row button:hover {outline:2px solid #c4dc9a;outline-offset:2px}
+.headshot-row canvas,.headshot-reference .employee-avatar {
+  display:block;width:100%;height:100%;border-radius:0;
+}
+.headshot-reference > span:last-child {
+  position:absolute;inset:auto 0 0;
+  padding:14% 5% 4%;text-align:left;
+  background:linear-gradient(transparent,#111a15e0);
+  font-size:clamp(11px,2vw,16px);font-weight:600;
+}
+.headshot-gallery p {font-size:13px;color:#b5beb6}
+@container (max-width:515px) {
+  .office-comparison .headshot-gallery nav {grid-template-columns:repeat(2,1fr)}
+  .headshot-gallery:not([hidden]) {width:min(100%,calc(150cqh - 249px))}
+  .headshot-row small {letter-spacing:.04em}
+}

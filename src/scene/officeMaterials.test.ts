@@ -59,3 +59,21 @@ describe('scene-owned physical materials', () => {
     manager.dispose(); mesh.geometry.dispose();
   });
 });
+
+it("shares fabric scans while preserving upholstery colours and separate concrete wear",async()=>{
+  const load=vi.spyOn(THREE.TextureLoader.prototype,"loadAsync").mockImplementation(async()=>new THREE.Texture<HTMLImageElement>());
+  const manager=createOfficeMaterials(vi.fn());
+  const seat=new THREE.MeshStandardMaterial({color:"#346655"});
+  const cushion=new THREE.MeshStandardMaterial({color:"#ee9877"});
+  const marks=new THREE.Texture(),slab=new THREE.MeshStandardMaterial({map:marks});
+  await Promise.all([manager.detail(seat,"fabric_pattern_07",2,1),
+    manager.detail(cushion,"fabric_pattern_07",2,1),manager.detail(slab,"garage_floor",3,2)]);
+  expect(load).toHaveBeenCalledTimes(5);
+  expect(seat.color.getHexString()).toBe("346655");
+  expect(cushion.color.getHexString()).toBe("ee9877");
+  expect(seat.normalMap).toBe(cushion.normalMap);
+  expect(seat.normalMap?.repeat.toArray()).toEqual([2,1]);
+  expect(slab.map?.repeat.toArray()).toEqual([3,2]);
+  expect(slab.aoMap).toBe(marks);
+  manager.dispose();marks.dispose();slab.dispose();seat.dispose();cushion.dispose();
+});

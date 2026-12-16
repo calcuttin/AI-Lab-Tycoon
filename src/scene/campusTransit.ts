@@ -21,7 +21,7 @@ export function shuttleState(t:number,spread:number){
 
 export function shuttleReservations(){
   const occupied=new Map<number,Set<number>>();
-  return (from:number,to:number,ready:number,size:number,now=0)=>{
+  const reserve=(from:number,to:number,ready:number,size:number,now=0)=>{
     const length=Math.abs(to-from);
     if(!length || size<1 || size>seatX.length || !stops.includes(from) || !stops.includes(to))
       throw new Error("Invalid shuttle route");
@@ -41,6 +41,13 @@ export function shuttleReservations(){
       return {seats,board:first+n*interval+3.8,exit:first+(n+length)*interval+1};
     }
   };
+  return Object.assign(reserve,{
+    snapshot:()=>Array.from(occupied,([leg,seats])=>[leg,[...seats]] as const),
+    restore(bookings:readonly (readonly [number,readonly number[]])[]){
+      occupied.clear();
+      for(const [leg,seats] of bookings) occupied.set(leg,new Set(seats));
+    }
+  });
 }
 
 export function campusShuttle(o:OfficeObjects,room:THREE.Group,spread:number,boulevard:number,night:boolean){

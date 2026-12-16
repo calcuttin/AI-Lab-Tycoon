@@ -1,3 +1,4 @@
+import { moveEstablishedCompany } from '../testing/lease';
 import { expect, it } from "vitest";
 import { officeLayouts } from "./officeLayouts";
 import { officeSites } from "./officeSites";
@@ -43,7 +44,7 @@ it("blocks overlaps, closed doors and a sealed workstation, including rotated do
 it("retains edited desks and meeting rooms through saves, new hires, tower and campus moves",()=>{
   game().initializeGame();
   useGameStore.setState({money:3_000_000,employees:people.slice(0,2)});
-  for(let i=0;i<5;i++) game().upgradeOfficeSize();
+  for(let i=0;i<5;i++) moveEstablishedCompany();
   const {office,employees}=game();
   const base=furnish("large",corePieces(office,employees,7));
   const room=fixture("meeting","user-room",4,2);
@@ -59,7 +60,7 @@ it("retains edited desks and meeting rooms through saves, new hires, tower and c
   expect(scenes.some(s=>s.kind==="quiet"&&s.slotId==="break")).toBe(true);
   expect(scenes.some(s=>s.kind==="review"&&s.slotId==="board")).toBe(true);
   useGameStore.setState({employees:people.slice(0,16)});
-  for(let i=0;i<2;i++) game().upgradeOfficeSize();
+  for(let i=0;i<2;i++) moveEstablishedCompany();
   const plans=activePlans(game().office,game().employees);
   expect(plans?.[7]).toContainEqual(room);
   expect(plans?.[7]?.find(p=>p.id===desk.id)).toMatchObject({x:-6,z:-3.5,turn:1});
@@ -73,7 +74,7 @@ it("retains edited desks and meeting rooms through saves, new hires, tower and c
 it("moves and rotates a paid furnishing without changing its cost, level or activity",()=>{
   game().initializeGame();
   useGameStore.setState({money:3_000_000,employees:people.slice(0,3)});
-  for(let i=0;i<5;i++) game().upgradeOfficeSize();
+  for(let i=0;i<5;i++) moveEstablishedCompany();
   expect(game().installUpgrade("cafeteria","coffee_corner")).toBe(true);
   const {office,money,employees}=game();
   const items=furnish(office.size,corePieces(office,employees,7)).map(p=>
@@ -90,7 +91,7 @@ it("moves and rotates a paid furnishing without changing its cost, level or acti
 it("saves separate finishes per surface and desk and releases a private office after a departure",()=>{
   game().initializeGame();
   useGameStore.setState({money:3_000_000,employees:people.slice(0,6)});
-  for(let i=0;i<5;i++) game().upgradeOfficeSize();
+  for(let i=0;i<5;i++) moveEstablishedCompany();
   const {office,employees}=game();
   const base=furnish("large",corePieces(office,employees,7));
   const owner=base[0].occupantId!;

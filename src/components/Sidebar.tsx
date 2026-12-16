@@ -54,7 +54,7 @@ export default function Sidebar({
   const size = useGameStore(s => s.office.size);
   const location = companyLayouts(companyName).find(l => l.id === size)?.name;
   const hasRequests = useGameStore(s => s.employees.some(e => !!e.career?.request));
-  const hasOffer = useGameStore((s) => !!s.funding.offer);
+  const hasOffer = useGameStore((s) => !!s.funding.offer || (s.funding.roadshowEnds ?? Infinity) <= s.daysPlayed);
   const funding = useGameStore((s) => s.fundingRound);
   return (
     <aside className="app-sidebar">
@@ -71,8 +71,7 @@ export default function Sidebar({
         <div>
           {location}
           <small>
-            {roundNames[funding]} · Private
-            workspace
+            {roundNames[funding]} · {funding === 'ipo' ? 'Listed company' : funding === 'acquired' ? 'OmniCorp studio' : 'Private workspace'}
           </small>
         </div>
       </div>

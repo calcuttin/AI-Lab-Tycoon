@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "simulate": "CAMPAIGN_SEEDS=20 vitest run scripts/progression.test.js"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",

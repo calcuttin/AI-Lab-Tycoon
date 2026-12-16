@@ -1,0 +1,17 @@
+.employee-study {display:grid;grid-template-rows:auto 1fr auto;height:100dvh;background:#161e1c;color:#f7efe3}
+.employee-study :is(header,footer,header div,footer div,label){display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.employee-study :is(header,footer){justify-content:space-between;padding:16px 3vw}
+.employee-study h1{font-size:22px;font-weight:560;letter-spacing:-.04em;margin:0}
+.employee-study button{border:1px solid #53625a;border-radius:8px;background:#27312d;color:#f4f1e9;padding:9px 13px;font:inherit;font-size:14px;cursor:pointer}
+.employee-study button:is(:hover,[aria-pressed=true]){background:#deebb9;color:#17211a}
+.employee-study input{accent-color:#deebb9}
+.employee-study section{position:relative;display:flex;background:radial-gradient(ellipse at 50% 40%,#c3b798,#625d52 75%,#443f39);background-size:33.333% 100%}
+.employee-study canvas{position:absolute;inset:0;width:100%;height:100%}
+.employee-study section div{flex:1;position:relative;display:flex;gap:10px;align-items:flex-end;padding:14px;border-right:2px solid #161e1c;background:linear-gradient(transparent 77%,#0c1819b0);font-size:14px;font-weight:600}
+.employee-study section span{width:min(7vw,110px);aspect-ratio:1;border-radius:12px;border:2px solid #ebe5d4}
+@media(max-width:619px){.employee-study section div~div{display:none}.employee-study section{background-size:100%}.employee-study section span{width:80px}.employee-study button{padding:7px}}
+
+.employee-study section button{display:flex;align-items:flex-end;gap:9px;padding:0;background:transparent;border:0;color:inherit}
+.employee-study section button:hover{background:transparent;color:#deebb9}
+.employee-study section.solo {background-size:100%}
+.employee-study section.solo span{width:clamp(100px,17vw,200px)}

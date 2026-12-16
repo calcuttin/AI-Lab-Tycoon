@@ -8,6 +8,7 @@ import InvestorMeeting from "./InvestorMeeting";
 import MarketView from "./MarketView";
 import StoryNotification from "./StoryNotification";
 import ProjectsPanel from "./ProjectsPanel";
+import ResearchTree from "./ResearchTree";
 import EmployeesPanel from "./EmployeesPanel";
 import KeyboardShortcuts from "./KeyboardShortcuts";
 import { useGameStore, type Employee } from "../store/gameStore";
@@ -281,32 +282,135 @@ describe("management workflows", () => {
     click("Basic Chatbot");
     click("Alex Chen");
     click("Quick demo");
-    expect(container.textContent).toContain("18 days · 1.8/10 quality · $570 revenue");
+    const forecast = container.querySelector(".forecast")?.textContent ?? "";
+    const terms = forecast.match(/(\d+) days · ([\d.]+)\/10 quality · \$(\d+) revenue/);
+    const audience = forecast.match(/(\d+) subscribers · \$(\d+)\/day/);
+    expect(terms).toBeTruthy();
+    expect(audience).toBeTruthy();
+    const days = Number(terms![1]);
+    const launchRevenue = Number(terms![3]);
+    const dailyRevenue = Number(audience![2]);
+    expect(days).toBeGreaterThan(1);
+    expect(launchRevenue).toBeGreaterThan(0);
+    expect(dailyRevenue).toBeGreaterThan(0);
     click("Start project");
     const state = useGameStore.getState();
     expect(state.projects[0].maxProgress).toBe(18);
     act(() => {
       state.togglePause();
-      for (let i = 0; i < 18; i++) state.advanceDay();
+      for (let i = 1; i < days; i++) state.advanceDay();
     });
+    expect(useGameStore.getState().shippedProducts).toHaveLength(0);
+    act(() => state.advanceDay());
     expect(container.textContent).toContain("Basic Chatbot is live!");
     const shipped = useGameStore.getState();
-    expect(shipped.shippedProducts[0]).toMatchObject({ launchRevenue: 570, dailyRevenue: 25 });
+    expect(shipped.shippedProducts[0]).toMatchObject({ launchRevenue, dailyRevenue, customers: Number(audience![1]) });
+    expect(shipped.shippedProducts[0].quality?.toFixed(1)).toBe(terms![2]);
     expect(shipped.projects).toHaveLength(0);
     click("Back to building");
     act(() => { state.loadGame(); });
     expect(useGameStore.getState().reputation).toBe(shipped.reputation);
     expect(useGameStore.getState().activeStoryMilestone).toBeNull();
-    expect(container.textContent).toContain("$570 at launch");
+    expect(container.textContent).toContain(`$${launchRevenue} at launch`);
     expect(container.textContent).toContain("Target missed");
     click("Host a user Q&A");
-    expect(container.textContent).toContain("+$35/day");
+    expect(container.textContent).toContain(`+$${dailyRevenue + 10}/day`);
     expect(container.textContent).not.toContain("Ship a patch");
     act(() => root.render(<MarketView navigate={vi.fn()} />));
     click("Cortex Systems");
     expect(container.textContent).toContain("0W / 1L");
     click("Nexus Intelligence");
     expect(container.textContent).toContain("0W / 0L");
+  });
+
+  it("explains the real audience wait and suggests an affordable new line or rollout", () => {
+    const game = useGameStore.getState;
+    game().initializeGame("Baylight", defaultFounder);
+    const product = {
+      id: "first", name: "CounterTalk", type: "chatbot-basic", launchDay: 11,
+      launchCustomers: 146, dailyRevenue: 146, unlockedAt: "2024-01-12",
+    };
+    useGameStore.setState({ daysPlayed: 18, employees: [employee], shippedProducts: [product] });
+    act(() => root.render(<ProjectsPanel />));
+    click("New project");
+    click("Basic Chatbot");
+    click(defaultFounder.name);
+    const tip = () => container.querySelector(".forecast")?.textContent;
+    expect(tip()).toContain("CounterTalk needs 83 more days");
+    expect(tip()).toContain("Transformer Basics");
+    expect(tip()).not.toContain("Expand ");
+    act(() => useGameStore.setState({ unlockedProjectTypes: ["chatbot-basic", "voice-ai"] }));
+    expect(tip()).toContain("Voice Assistant reaches a different audience");
+    act(() => useGameStore.setState({ money: 5_000 }));
+    expect(tip()).not.toContain("Voice Assistant");
+    act(() => useGameStore.setState({ daysPlayed: 101, shippedProducts: [
+      { ...product, id: "second", name: "CounterTalk Plus", launchDay: 95 }, product,
+    ] }));
+    expect(tip()).toContain("Expand CounterTalk under Live products");
+    expect(tip()).toContain("Regional launch costs $1,300");
+    act(() => useGameStore.setState({ debt: 1 }));
+    expect(tip()).toContain("Settle outstanding bills");
+    expect(tip()).not.toContain("Expand ");
+    act(() => useGameStore.setState({ debt: 0, money: 1_200 }));
+    expect(tip()).toContain("$100 more for CounterTalk");
+    act(() => useGameStore.setState({ money: 2_000, currentDate: new Date(2024, 0, 31) }));
+    expect(tip()).toContain("rollout would put payroll at risk");
+    expect(tip()).not.toContain("Expand ");
+  });
+
+  it("keeps live rollout timing, minimum sales and exhausted markets out of expansion recommendations", () => {
+    const first = {
+      id: "first", name: "CounterTalk", type: "chatbot-basic", launchDay: 11,
+      launchCustomers: 146, dailyRevenue: 146, unlockedAt: "2024-01-12",
+      rollout: { level: 1, day: 105, duration: 30 },
+    };
+    useGameStore.setState({ daysPlayed: 134, employees: [employee], shippedProducts: [first] });
+    act(() => root.render(<ProjectsPanel />));
+    click("New project");
+    click("Basic Chatbot");
+    click(employee.name);
+    const tip = () => container.querySelector(".forecast")?.textContent;
+    expect(tip()).toContain("1 more day in its current rollout");
+    act(() => useGameStore.setState({ daysPlayed: 135, totalRevenueEver: 1_200_000 }));
+    expect(tip()).toContain("National rollout requires $50,000 more");
+    expect(tip()).not.toContain("Expand ");
+    act(() => useGameStore.setState({ shippedProducts: [{ ...first, rollout: { ...first.rollout, level: 5 } }] }));
+    expect(tip()).toContain("Previous releases reduce demand");
+    expect(tip()).not.toContain("Expand ");
+  });
+
+  it("shows a shared lab schedule and pauses a build until the missing teammate is replaced", () => {
+    const game = useGameStore.getState;
+    game().initializeGame("Quartermaster", defaultFounder);
+    const lab = { ...employee, role: "researcher" as const };
+    useGameStore.setState({ employees: [lab], unlockedProjectTypes: ["chatbot-basic", "chatbot-advanced"] });
+    act(() => root.render(<ResearchTree navigate={vi.fn()} />));
+    click("Start research");
+    expect(container.textContent).toContain("1 / 1 researchers assigned");
+    act(() => root.render(<ProjectsPanel />));
+    click("New project");
+    click("ChatGPT Clone");
+    click(defaultFounder.name);
+    click(lab.name);
+    expect(container.textContent).toContain("50% available");
+    click("Start project");
+    expect(container.textContent).toContain("50% assigned");
+    act(() => root.render(<ResearchTree navigate={vi.fn()} />));
+    expect(container.textContent).toContain("Alex Chen · 50% of their time");
+    act(() => root.render(<ProjectsPanel />));
+    click("Remove Alex Chen from project");
+    expect(container.textContent).toContain("needs 2 active people");
+    act(() => {
+      game().setGameSpeed(1);
+      game().advanceDay();
+    });
+    expect(game().projects[0].progress).toBe(0);
+    expect(game().researchNodes[0].progress).toBeCloseTo(1.9);
+    click("Assign team");
+    click(lab.name);
+    act(() => game().advanceDay());
+    expect(game().projects[0].progress).toBeGreaterThan(0);
+    expect(game().researchNodes[0].progress).toBeCloseTo(2.35);
   });
 
   it("requires a funded, available team and charges once when creating a project", () => {

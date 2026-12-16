@@ -1,3 +1,5 @@
+import { journeyLabel } from "../scene/routines";
+import { employeePortraitKey } from "../data/staffPortraits";
 import { standardWorkspace } from "../data/workspace";
 import { founderId } from "../data/contributors";
 import { useContributors } from "../hooks/useContributors";
@@ -50,6 +52,7 @@ export default function OfficeScene({
   const [open, setOpen] = useState(!opaque && (initiallyOpen || previewSize === "house"));
   const door = useRef(open);
   const [error, setError] = useState(false);
+  const session = useGameStore(s=>s.officeTravel);
   const current = useGameStore((s) => s.office.size);
   const size = previewSize ?? current;
   const sites = officeSites(size);
@@ -72,7 +75,7 @@ export default function OfficeScene({
   const employees = useGameStore(s => s.employees);
   const jobs = useGameStore(s => s.projects);
   const staff = JSON.stringify(roster.map(e => ({
-    id: e.id, role: e.role, name: e.name, portraitId:e.portraitId, portrait: e.id === founderId ? founder?.portrait : e.portrait,
+    id: e.id, role: e.role, name: e.name, portraitId:e.portraitId, portrait: e.id === founderId ? founder?.portrait : employeePortraitKey(e),
     workspace:e.id===founderId ? founder?.workspace??standardWorkspace : undefined,
     away: !!e.career?.leaveUntil, working: e.id === founderId || jobs.some(p => p.team.includes(e.id)),
   })));
@@ -134,6 +137,8 @@ export default function OfficeScene({
         host.current,
         {
           size, companyName,
+          resume:previewSize ? undefined : session(),
+          onResume:previewSize ? undefined : setFollowing,
           upgrades: previewSize ? relocateOfficeUpgrades(JSON.parse(upgrades), previewSize) : JSON.parse(upgrades),
           employees: JSON.parse(staff),
           design, finishes, assignments, floorPlans, night, launches, wins, rounds: deals.length, stake: ownership(deals),
@@ -174,11 +179,13 @@ export default function OfficeScene({
       setError(true);
       return;
     }
+    const detach=previewSize ? undefined : session.attach(()=>scene.checkpoint?.());
     return () => {
+      detach?.();
       scene.dispose();
       controller.current = null;
     };
-  }, [size, previewSize, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, deals, talk]);
+  }, [size, previewSize, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, session, deals, talk]);
   useEffect(()=>{
     // Close an open bay when the player encloses the room. The independent
     // roller switch still works until the next change of office or wall mode.
@@ -198,7 +205,7 @@ export default function OfficeScene({
   }, [siteId]);
   useEffect(() => {
     if (tour >= 0) controller.current?.focus(tour);
-  }, [tour, size, opaque, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, deals]);
+  }, [tour, size, opaque, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, session, deals]);
   function finishTour() {
     setFollowing(null);
     setActiveTour(undefined);
@@ -207,16 +214,16 @@ export default function OfficeScene({
   useEffect(() => {
     controller.current?.setSimulation(paused, speed);
     controller.current?.select(selectedSlot);
-  }, [paused, speed, selectedSlot, size, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, deals]);
+  }, [paused, speed, selectedSlot, size, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, session, deals]);
   useEffect(() => {
     controller.current?.expressions(JSON.parse(expressions));
-  }, [expressions, size, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, deals]);
+  }, [expressions, size, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, session, deals]);
   useEffect(() => {
     controller.current?.routine(JSON.parse(plan));
-  }, [plan, size, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, deals]);
+  }, [plan, size, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, session, deals]);
   useEffect(()=>{
     controller.current?.projects(jobs);
-  },[jobs,size,previewSize,upgrades,staff,design,night,launches,wins,finishes,assignments,floorPlans,current,companyName,deals,talk]);
+  },[jobs,size,previewSize,upgrades,staff,design,night,launches,wins,finishes,assignments,floorPlans,current,companyName,session,deals,talk]);
   function display(kind:"projects"|"photos"){
     setFollowing(null);
     setActiveTour(undefined);
@@ -225,7 +232,7 @@ export default function OfficeScene({
   const trackedId = tracked?.id;
   useEffect(() => {
     if (trackedId) controller.current?.follow(trackedId);
-  }, [trackedId, size, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, deals]);
+  }, [trackedId, size, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, session, deals]);
   return (
     <>
     <div className={`office-scene ${night ? "is-night" : ""}`}>
@@ -321,11 +328,16 @@ export default function OfficeScene({
     {!previewSize && !error && <nav className="office-channels" aria-label="Office displays">
       <button onClick={()=>display("projects")}>Project TV <span>{jobs.length} active</span></button>
       {size==="building" && <button onClick={()=>display("photos")}>Team photos</button>}
-      {size==="campus" && journeys.filter(j=>(j.outside || j.shuttle) && (!j.riders || j.riders[0]===j.id)).map(j=>
-        <button key={j.id} aria-pressed={tracked?.id===j.id} onClick={()=>{
-          if(tracked?.id===j.id)return finishTour();
+      {size==="campus" && journeys.filter(j=>(j.outside || j.shuttle) && (!j.riders || j.riders[0]===j.id)).map(j=>{
+        const group = j.riders ?? [j.id];
+        const names = group.map(id=>roster.find(p=>p.id===id)?.name).join(", ");
+        const selected = !!tracked && group.includes(tracked.id);
+        const {route,phase}=journeyLabel(j);
+        return <button key={j.id} aria-pressed={selected} title={names} onClick={()=>{
+          if(selected)return finishTour();
           setActiveTour(undefined);setFollowing(j.id);
-        }}>{j.outside??"Shuttle"} <span>{j.phase===j.outside?j.to:j.phase}</span></button>)}
+        }}>{route} <span>{phase} · {names}</span></button>;
+      })}
     </nav>}
     {!previewSize && sites.length>0 && person && !error && <div className="office-travel">
       <select aria-label="Employee to follow" value={person.id} onChange={e=>{setVisitor(e.target.value); setDestination(undefined);}}>

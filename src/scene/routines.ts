@@ -4,9 +4,10 @@ import { equipmentStops, roomSeats, type hallwaySpans } from "../data/floorPlan"
 import type { Activity, Moment, CampusBreak } from "../store/teamStories";
 import { identitySeed } from "../data/employeeIdentity";
 import type { Demeanor } from "./employeeActing";
+import { coffeePivot, counterTurn, counterYaw, mugRest, mugScale } from "./employeeHands";
 import { employeeModel } from "./employeeModel";
 import type { OfficeObjects } from "./officeObjects";
-import type { Passenger, Phase, Transit } from "./transit";
+import type { Passenger, Phase, Transit, Itinerary } from "./transit";
 import { officePaths } from "./officePaths";
 
 const pi = Math.PI;
@@ -15,16 +16,34 @@ export type JourneyStatus = {
   id:string; phase:Phase | "Getting ready" | "Visiting" | "Waiting for host" | "In meeting";
   outside?:CampusBreak; shuttle?:boolean; from?:string; to:string; host?:string; riders?:string[]; meeting?:string;
 };
+// Use the same compact, destination-specific labels in the game and the
+// isolated campus preview, including the walk to each transit stop.
+export function journeyLabel(j:JourneyStatus){
+  const path=j.from ? j.from+" → "+j.to : j.to;
+  const route=j.outside ?? (j.shuttle ? "Shuttle "+path : path);
+  const phase=j.phase===j.outside ? j.to : j.phase.replace(" for shuttle","").replace(" shuttle","");
+  return {route,phase};
+}
 export type Seat = { portrait?: ModelPortrait; desk: THREE.Group; chair?: THREE.Group; standing: boolean; working: boolean };
 type Spot = { position: THREE.Vector3; angle: number; scale: number; seated: boolean };
 type Lane = { speed: number; path: THREE.CatmullRomCurve3; length: number };
-type Destination = Spot & { attendees?:string[]; partner?: string; cue?: number; slotId?: string; kind: Activity; side: number; lane?: Lane };
+type Destination = Spot & { coffeeStart?: number; coffeeEnd?: number; attendees?:string[]; partner?: string; cue?: number; slotId?: string; kind: Activity; side: number; lane?: Lane };
+
+function packCurve(path:THREE.CatmullRomCurve3) {
+  return {points:path.points.map(point=>point.toArray()),tension:path.tension};
+}
+function unpackCurve({points,tension}:ReturnType<typeof packCurve>) {
+  if(points.length<2 || points.some(p=>p.length!==3 || !p.every(Number.isFinite)))throw Error("Invalid path");
+  return new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3().fromArray(p)),false,"catmullrom",tension);
+}
+export type TravelSnapshot=ReturnType<ReturnType<typeof stageTeam>["snapshot"]>;
 
 function station(kind: Activity, side: number, paired: boolean, upgrade?:string): [number, number, number, number, boolean] {
   // X, Z, yaw, elevation and whether the furnishing supports a seated pose.
   const stops=equipmentStops(upgrade);
   const stop=stops[side===1?1:0]??stops[0];
   switch(upgrade) {
+    case "coffee_corner": return [side*.60,.714,-side*counterYaw,.05,false];
     case "gym_corner": return [0,.264,pi,.338,true];
     case "nap_corner": return [-.588,.286,.241,-.014,true];
     case "meeting_booth":
@@ -66,7 +85,23 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
   }
   const homes = new Map<string, Spot>();
   const balls = new Map<string, THREE.Mesh>();
+  const counterMugs = new Map<string, THREE.Group[]>();
   for (const [slot, area] of areas) {
+    if(area.userData.upgrade==="coffee_corner"){
+      // Keep each mug visible while the employees approach or walk away.
+      // The wrist takes over at exactly the same position and orientation.
+      counterMugs.set(slot,[-1,1].map(side=>{
+        const [x,z,yaw]=station("coffee",side,true,"coffee_corner");
+        const stance=o.group(area,x,z,yaw);
+        const mug=o.group(stance,0,0);
+        mug.name="Counter mug";
+        mugRest(mug.position,side,area.userData.worktop);
+        mug.scale.set(side*mugScale,mugScale,mugScale);
+        o.mug(mug,0,-.077,0);
+        mug.traverse(part=>{part.userData.unbatched=true;});
+        return mug;
+      }));
+    }
     if (!area.userData.tableTennis) continue;
     const ball = o.sphere(area, 0, 1.21, 0, 0.06, "#fffbc7");
     ball.userData.unbatched = true;
@@ -120,6 +155,14 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
     const reserved=new Set<string>();
     for(const [id,d] of destinations) {
       if(d.slotId && (trips.get(id)?.custom || trips.get(id)?.journey || pending.has(id))) reserved.add(d.slotId);
+    }
+    // On an ordinary return to work, release the mug before walking.
+    // Keep booked meetings, new assignments and immediate cuts on time.
+    if(!immediate)for(const [id,d] of destinations){
+      if(d.coffeeStart===undefined || d.coffeeEnd!==undefined || !d.slotId ||
+        reserved.has(d.slotId) || visits.has(id) || moments.some(m=>m.ids.includes(id) || m.slotId===d.slotId))continue;
+      d.coffeeEnd=clock+2.05;
+      pending.set(id,d.coffeeEnd);
     }
     // A scheduled desk review uses the same booked ride as a manual visit.
     // Keep the host available until the guest has actually had time to sit
@@ -244,7 +287,7 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
       const dest = next.get(id) ?? { ...homes.get(id)!, kind: "desk", side: 1 };
       const outside=departures.get(id);
       if (!outside && prior && prior.kind === dest.kind && prior.partner === dest.partner && prior.slotId === dest.slotId &&
-          prior.position.equals(dest.position) && prior.angle === dest.angle) continue;
+          prior.position.equals(dest.position) && prior.angle === dest.angle && prior.coffeeEnd===undefined) continue;
       destinations.set(id, dest);
       turns.delete(id);
       if (prior && !immediate && prior.position.equals(dest.position) && prior.angle !== dest.angle)
@@ -290,6 +333,7 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
       visits.delete(id);
       reschedule = true;
     }
+    for(const mugs of counterMugs.values())for(const mug of mugs)mug.visible=true;
     for(const area of areas.values()){
       area.userData.inUse=false;
       area.userData.rinsing=false;
@@ -300,7 +344,7 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
       const { group } = actor;
       let sitting = Number(dest.seated);
       let moving = false;
-      let gait = 1;
+      let gait = 1, turnAhead=0;
       let seatedPhase:Phase|undefined;
       if (trip && t - trip.start < trip.duration) {
         const elapsed = t - trip.start;
@@ -309,6 +353,7 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
         const fraction = THREE.MathUtils.clamp((elapsed - 0.42) / (trip.duration - 0.84), 0, 1);
         sitting = trip.sitting * (1 - starting) + sitting * ending;
         const leg = trip.journey?.sample(t);
+        turnAhead=leg?.turnAhead??0;
         if(leg?.seated!==undefined){
           sitting=leg.seated;
           if(sitting>.83)seatedPhase=leg.phase;
@@ -382,6 +427,19 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
         yaw = THREE.MathUtils.clamp(shortTurn(dest.angle, Math.atan2(dx, dz)), -.62, .62);
       }
       const stationArea=dest.slotId ? areas.get(dest.slotId) : undefined;
+      const atCounter=dest.kind==="coffee" && stationArea?.userData.upgrade==="coffee_corner" && !moving && (!waiting || dest.coffeeEnd!==undefined);
+      let coffeeElapsed;
+      if(atCounter){
+        const mug=counterMugs.get(dest.slotId!)![dest.side<0?0:1];
+        mug.visible=false;
+        dest.coffeeStart??=t;
+        const remaining=dest.coffeeEnd===undefined ? Infinity : Math.max(0,dest.coffeeEnd-t);
+        coffeeElapsed=Math.min(t-dest.coffeeStart,remaining);
+        if(partner){
+          group.rotation.y=dest.angle+dest.side*coffeePivot(coffeeElapsed);
+          yaw=dest.side*(counterYaw-counterTurn-pi/2);
+        }
+      }
       const rinsing=dest.kind==="kitchen" && (stationArea?.userData.upgrade==="full_kitchen" || stationArea?.userData.fixture==="kitchen") && !dest.partner && !moving;
       if(stationArea && !moving){
         stationArea.userData.inUse=true;
@@ -392,8 +450,10 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
         const side=trip!.journey!.riders.indexOf(id)===0?-1:1;
         actor.pose("pair",t,sitting,side,false,false,false,0,true,
           {demeanor:mood,yaw:side*.53,cue:trip!.start,lunch:seatedPhase==="Lunch outside"});
-      }else actor.pose(waiting ? "desk" : dest.kind, t+(dest.kind==="desk" && !moving?idleTime:0), sitting, dest.side, seat.working && !waiting && !visits.has(id),
-        moving, mood?.tired ?? false, gait, !!partner, { demeanor: mood, cue: dest.cue, pitch, yaw, rinsing, footRest, fixture: stationArea?.userData.fixture, cycling: stationArea?.userData.upgrade==="gym_corner" });
+      }else actor.pose(waiting && !atCounter ? "desk" : dest.kind, t+(dest.kind==="desk" && !moving?idleTime:0), sitting, dest.side, seat.working && !waiting && !visits.has(id),
+        moving, mood?.tired ?? false, gait, !!partner, { demeanor: mood, cue: dest.cue, pitch, yaw, turnAhead, rinsing, footRest,
+          coffeeElapsed,
+          coffeeSurface:atCounter ? stationArea.userData.worktop-.05 : undefined, fixture: stationArea?.userData.fixture, cycling: stationArea?.userData.upgrade==="gym_corner" });
     }
     if (reschedule) return plan(latest);
     for (const [slotId, ball] of balls) {
@@ -434,8 +494,77 @@ export function stageTeam(o: OfficeObjects, room: THREE.Group, width: number, de
     return entries;
   }
 
+  // A snapshot contains only active plans. One shared itinerary serves the
+  // whole party, including members who have already reached their seats.
+  function snapshot(){
+    const routes:Itinerary[]=[];
+    const people=Array.from(actors,([id,actor])=>{
+      const {position,lane,...destination}=destinations.get(id)!;
+      const trip=trips.get(id);
+      function packTrip({path,journey,...timing}:NonNullable<typeof trip>){
+        const route=journey?.itinerary;
+        if(route && !routes.includes(route))routes.push(route);
+        return {...timing,path:path && packCurve(path),route:route && routes.indexOf(route)};
+      }
+      return {id,position:position.toArray(),destination,distance:actor.distance,
+        entered:actor.group.userData.entered as number|undefined,turn:turns.get(id),
+        pending:pending.get(id),lastBreak:lastBreak.get(id),visit:visits.get(id),
+        lane:lane && {...lane,path:packCurve(lane.path)},trip:trip && packTrip(trip)};
+    });
+    return {clock,people,routes,network:transit?.snapshot(),plan:identitySeed(JSON.stringify(latest))};
+  }
+
+  function restore(saved:ReturnType<typeof snapshot>,moments:Moment[]){
+    const initial=transit?.snapshot();
+    try {
+      if(!Number.isFinite(saved.clock) || saved.clock<0 || saved.clock>1e10 ||
+         saved.people.length!==actors.size || !!saved.network!==!!transit)return false;
+      const routes=saved.routes.map(itinerary=>{
+        if(!transit || !itinerary.passengers.every(p=>actors.has(p.id) && p.speed>0 && p.speed<10 &&
+           [...p.from,...p.to].every(Number.isFinite)))throw Error("Invalid passengers");
+        return transit.replay(itinerary);
+      });
+      destinations.clear();
+      for(const p of saved.people){
+        const {id,trip,visit,lane}=p;
+        const actor=actors.get(id);
+        if(!actor || destinations.has(id) || !Number.isFinite(p.distance) ||
+           p.position.length!==3 || !p.position.every(Number.isFinite) ||
+           (visit && !transit?.floors.some(f=>f.site.id===visit.site)) ||
+           (p.destination.partner && !actors.has(p.destination.partner)))throw Error("Stale destination");
+        destinations.set(id,{...p.destination,position:new THREE.Vector3().fromArray(p.position),
+          lane:lane && {...lane,path:unpackCurve(lane.path)}});
+        if(visit)visits.set(id,{...visit});
+        if(p.pending!==undefined)pending.set(id,p.pending);
+        if(p.lastBreak!==undefined)lastBreak.set(id,p.lastBreak);
+        if(p.turn)turns.set(id,p.turn);
+        if(trip){
+          const {route,path,...timing}=trip;
+          const riders=route===undefined ? undefined : routes[route];
+          const journey=riders?.[riders[0].riders.indexOf(id)];
+          if(!journey && !path)throw Error("Missing journey");
+          trips.set(id,{...timing,journey,path:path && unpackCurve(path)});
+        }
+        actor.group.userData.entered=p.entered;
+        actor.resume(p.distance);
+      }
+      if(saved.network)transit!.restore(saved.network);
+      latest=moments;
+      tick(saved.clock);
+      if(saved.plan!==identitySeed(JSON.stringify(moments)))plan(moments);
+      return true;
+    }catch{
+      // An incompatible visual checkpoint must never prevent loading a company.
+      if(initial)transit!.restore(initial);
+      for(const map of [destinations,trips,visits,pending,lastBreak,turns])map.clear();
+      for(const actor of actors.values()){actor.resume(0);actor.group.userData.entered=undefined;}
+      clock=0;
+      plan([],true);
+      return false;
+    }
+  }
   plan([], true);
-  return { actors, plan, tick, trips, journeys,
+  return { actors, plan, tick, trips, journeys, snapshot, restore,
     visit(id:string,site:number) {
       if (!actors.has(id) || !transit?.floors.some(f=>f.site.id===site) || visits.has(id)) return;
       const hosts = new Set([...visits.values()].map(v=>v.host));

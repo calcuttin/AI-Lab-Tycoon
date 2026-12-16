@@ -4,6 +4,8 @@ export interface NotificationPayload {
   message: string;
   type: NotificationType;
   duration?: number;
+  challenge?: 'daily' | 'weekly';
+  reward?: number;
 }
 
 export interface ParticlePayload {
@@ -38,17 +40,16 @@ export function showNotification(
   type: NotificationType = 'info',
   duration?: number,
 ) {
-  const notification = {
-    id: `notif-${notificationIdCounter++}`,
-    message,
-    type,
-    duration: duration ?? 3000,
-  };
-  notificationListeners.forEach((listener) => listener(notification));
+  emitNotification({ message, type, duration });
 }
 
 export function emitNotification(detail: NotificationPayload) {
-  showNotification(detail.message, detail.type, detail.duration);
+  const notification = {
+    ...detail,
+    id: `notif-${notificationIdCounter++}`,
+    duration: detail.duration ?? 3000,
+  };
+  notificationListeners.forEach((listener) => listener(notification));
 }
 
 export function triggerParticleEffect(type: ParticlePayload['type'], x: number, y: number) {

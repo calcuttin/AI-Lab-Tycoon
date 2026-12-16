@@ -1,3 +1,4 @@
+import { moveEstablishedCompany } from '../testing/lease';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { captureHotState } from './hotState';
 import { calculateDailyFinance, isAchievementUnlocked, useGameStore, type Employee, type Project } from './gameStore';
@@ -129,18 +130,27 @@ describe('investment meetings', () => {
 
   it('gates each round, compounds dilution and ends after Series C', () => {
     const funding = initialFunding();
-    rounds.forEach(({products, round}, i) => {
+    const portfolio = {
+      totalProjectsCompleted: 30, employees: Array(12).fill(worker),
+      shippedProducts: Array.from({length: 6}, (_, i) => ({
+        id: String(i), name: 'V1', type: 'product-' + i, dailyRevenue: 200, unlockedAt: '2026-01-02',
+      })),
+    };
+    rounds.forEach(({products, round, staff, lines}, i) => {
       const stage = rounds[i - 1]?.round ?? 'none';
-      expect(incomingOffer(funding, stage, 1, products - 1, Math.random)).toBeNull();
-      const offer = incomingOffer(funding, stage, 1, products, Math.random)!;
+      const traction = { ...portfolio, totalProjectsCompleted: products };
+      expect(incomingOffer(funding, stage, 1, { ...traction, totalProjectsCompleted: products - 1 }, Math.random)).toBeNull();
+      if (staff) expect(incomingOffer(funding, stage, 1, { ...traction, employees: portfolio.employees.slice(0, staff - 1) }, Math.random)).toBeNull();
+      if (lines) expect(incomingOffer(funding, stage, 1, { ...traction, shippedProducts: portfolio.shippedProducts.slice(0, lines - 1) }, Math.random)).toBeNull();
+      const offer = incomingOffer(funding, stage, 1, traction, Math.random)!;
       expect(offer.round).toBe(round);
       funding.deals.push({ ...offer, day: 1 });
     });
-    expect(incomingOffer(funding, 'series_c', 200, 30, Math.random)).toBeNull();
+    expect(incomingOffer(funding, 'series_c', 200, portfolio, Math.random)).toBeNull();
     expect(ownership(funding.deals)).toBeCloseTo(90 * 0.9 * 0.85 * 0.82 * 0.8);
     expect(founderLegacy(100000, funding.deals)).toBe(4);
-    useGameStore.setState({ funding, totalRevenueEver: 100000, legacyPoints: 0 });
-    state().prestigeReset();
+    useGameStore.setState({ funding, companyPhase: 'scale', totalRevenueEver: 100000, legacyPoints: 0 });
+    expect(state().prestigeReset()).toBe(true);
     state().loadGame();
     expect(state().legacyPoints).toBe(6);
     expect(state().funding).toEqual(initialFunding());
@@ -167,16 +177,16 @@ it('moves through all offices, retaining installed furniture and enforcing reloc
   for (const layout of officeLayouts.slice(1)) {
     const before = state().office;
     useGameStore.setState({ money: layout.upgradeCost - 1 });
-    state().upgradeOfficeSize();
+    moveEstablishedCompany();
     expect(state().office).toBe(before);
     useGameStore.setState({ money: layout.upgradeCost + 5 });
-    state().upgradeOfficeSize();
+    moveEstablishedCompany();
     state().loadGame();
     expect(state().money).toBe(5);
     expect(state().office).toMatchObject({ size: layout.id, rent: layout.baseRent });
     expect(state().office.installedUpgrades.map(u => u.upgradeId)).toEqual(upgrades);
   }
-  state().upgradeOfficeSize();
+  moveEstablishedCompany();
   expect(state().office.size).toBe('campus');
 });
 
@@ -195,7 +205,7 @@ it('carries live data but no stale actions across a development refresh before s
   const product = launch();
   state().advanceDay();
   state().counterOffer('cash');
-  state().upgradeOfficeSize();
+  moveEstablishedCompany();
   const session = captureHotState(state());
   expect(session.saveGame).toBeUndefined();
   expect(session.advanceDay).toBeUndefined();

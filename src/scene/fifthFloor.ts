@@ -192,9 +192,9 @@ export function fifthFloorNeighbors(o:OfficeObjects,scene:THREE.Scene,night:bool
   const ids=Array.from({length:6},(_,i)=>"east-staff-"+i);
   for(const [i,id] of ids.entries()){
     const x=-1.26+(i%3)*2.23,z=i<3?-3.4:.58;
-    const desk=o.desk(room,x,z,i+3,i%2===0,i===5);
+    const desk=o.desk(room,x,z,i+3,i%2===0||i===5,i===5);
     personalDesk(o,desk.group,{id,working:true},desk.standing,i%2===0);
-    dressDesk(o,desk.group,desk.standing?"standing_desks":"basic_desks",i,1,false);
+    dressDesk(o,desk.group,desk.standing?"standing_desks":i%2===0?"dev_workstations":"basic_desks",i,1,false);
     seats.set(id,{desk:desk.group,chair:desk.chair,working:true,portrait:[14,18,12,23,17,15][i],standing:desk.standing});
     o.box(room,x,3.54,z,1.74,.065,.14,ivory).material=o.glow("#ffebbc");
     for(const sign of sides)o.box(room,x+sign*.64,3.81,z,.024,.53,.024,steel);

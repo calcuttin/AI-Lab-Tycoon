@@ -19,6 +19,14 @@ const doorTime=.78, clearance=.24, rowDelay=.76;
 export const liftCapacity=4;
 export type Passenger={id:string;from:THREE.Vector3;to:THREE.Vector3;speed:number;shuttle?:boolean;outside?:CampusBreak};
 export type Phase = CampusBreak | "Waiting for shuttle" | "Boarding shuttle" | "Riding shuttle" | "Leaving shuttle" | "Waiting for group" | "Walking" | "Waiting for lift" | "Boarding" | "Riding lift" | "Exiting lift" | "Crossing plaza";
+type LiftCall = Record<"depart"|"arrive"|"board"|"leave"|"stop"|"exit"|"end"|"prior"|"from"|"to",number>;
+type CarState = { y:number; available:number; lastY:number; calls:LiftCall[] };
+export type Itinerary = {
+  clock:number;
+  passengers:(Omit<Passenger,"from"|"to"> & { from:number[]; to:number[] })[];
+  lifts:{ car:number; call:LiftCall }[];
+  bus?:ReturnType<ReturnType<typeof shuttleReservations>>;
+};
 type Part = { start: number; end: number; phase: Phase; sample: (t:number) => { position: THREE.Vector3; angle: number; gait: number; seated?:number } };
 
 // Two rigid leaves per side slide on parallel tracks. The inside leaf
@@ -70,10 +78,17 @@ function liftCar(o: OfficeObjects, parent: THREE.Group, x: number, z: number) {
   const doors=liftDoors(o,group,false);
   const landings: {height:number; doors:ReturnType<typeof liftDoors>; lamps:THREE.Mesh[]}[] = [];
   let available = 0, lastY = 0;
-  const calls: {depart:number; arrive:number; board:number; leave:number; stop:number; end:number; prior:number; from:number; to:number}[]=[];
+  const calls:LiftCall[]=[];
   const called=o.glow("#ffc66d"), arrived=o.glow("#a2ffcf"), idle=o.material("#425359");
   return {
     group, x, landings, doors,
+    snapshot:():CarState=>({y:group.position.y,available,lastY,calls:[...calls]}),
+    restore(state:CarState) {
+      group.position.y=state.y;
+      available=state.available;
+      lastY=state.lastY;
+      calls.splice(0,calls.length,...state.calls);
+    },
     eta: (clock:number, y:number) => Math.max(clock, available) + travelTime(lastY,y),
     reserve(clock:number, ready:number, from:number, to:number, crossing:number) {
       // Dispatch on approach. Hold the landing shut until the last person is
@@ -158,7 +173,13 @@ export function transitNetwork(o: OfficeObjects, scene: THREE.Group, floors: Flo
 
   // Build a shared itinerary before booking either lift. Each person has
   // their own approach path, queue spot, place in the car and final chair.
-  function party(requests:Passenger[],clock:number) {
+  function party(requests:Passenger[],clock:number,recorded?:Itinerary) {
+    // Keep the initial points, not references to the actors' moving positions.
+    // Rebuild curves from these and reuse bookings without reserving twice.
+    const itinerary:Itinerary=recorded ?? {clock,lifts:[],passengers:requests.map(p=>({
+      ...p,from:p.from.toArray(),to:p.to.toArray()
+    }))};
+    let liftIndex=0;
     const a=at(requests[0].from),b=at(requests[0].to);
     const pace=Math.min(...requests.map(p=>p.speed));
     const turnRadius=1.34,gap=.39;
@@ -209,7 +230,8 @@ export function transitNetwork(o: OfficeObjects, scene: THREE.Group, floors: Flo
       const y=src.room.position.y,target=dst.room.position.y;
       const cars=banks[src.site.wing];
       const eta=(car:typeof cars[number])=>car.eta(ready(),y)+Math.abs(travelers[0].state.here.x-car.x)/pace;
-      const car=eta(cars[0])<=eta(cars[1])?cars[0]:cars[1];
+      const index=recorded ? recorded.lifts[liftIndex].car : eta(cars[0])<=eta(cars[1])?0:1;
+      const car=cars[index];
       const rows=Math.ceil(travelers.length/2);
       const crossing=1.59+(rows-1)*rowDelay;
       const queue=travelers.map(({column,row,walk})=>{
@@ -217,7 +239,8 @@ export function transitNetwork(o: OfficeObjects, scene: THREE.Group, floors: Flo
         walk(lobby,outdoor?undefined:src);
         return lobby;
       });
-      const call=car.reserve(clock,ready(),y,target,crossing);
+      const call=recorded ? recorded.lifts[liftIndex++].call : car.reserve(clock,ready(),y,target,crossing);
+      if(!recorded)itinerary.lifts.push({car:index,call});
       travelers.forEach(({column,row,walk,wait,state,parts},i)=>{
         wait(call.board+row*rowDelay,"Waiting for lift",0);
         const cabin=new V(car.x+column*.389,y+.06,edge+1.14+(rows===1?0:row?-.408:.408));
@@ -295,7 +318,8 @@ export function transitNetwork(o: OfficeObjects, scene: THREE.Group, floors: Flo
           walk(crossing(x+stopX+column*gap,1.24),undefined,"Crossing plaza");
           walk(crossing(x+stopX+column*gap,7.32),undefined,"Crossing plaza");
         }
-        const booking=reserveShuttle(a.site.wing,b.site.wing,ready()+1.1,travelers.length,clock);
+        const booking=recorded ? recorded.bus! : reserveShuttle(a.site.wing,b.site.wing,ready()+1.1,travelers.length,clock);
+        if(!recorded)itinerary.bus=booking;
         travelers.forEach(({column,walk,wait,state,parts},i)=>{
           const seat=stopX+seatX[booking.seats[i]];
           walk(crossing(x+seat,7.87),undefined,"Crossing plaza",1);
@@ -338,10 +362,29 @@ export function transitNetwork(o: OfficeObjects, scene: THREE.Group, floors: Flo
       // File through narrow suite entrances, then take separate seats.
       if(i)travelers[i].wait(state.time+i*.56,"Waiting for group",Math.PI);
       walk(request.to,b);
-      return {duration:state.time-clock+.42,outside,shuttle:!!requests[0].shuttle && a.site.wing!==b.site.wing,target:b.site,source:a.site,riders,sample(t:number) {
-        const part=parts.find(p=>t<p.end)??parts[parts.length-1];
+      return {itinerary,duration:state.time-clock+.42,outside,shuttle:!!requests[0].shuttle && a.site.wing!==b.site.wing,target:b.site,source:a.site,riders,sample(t:number) {
+        const index=parts.findIndex(p=>t<p.end);
+        const part=parts[index]??parts[parts.length-1];
         const u=THREE.MathUtils.clamp((t-part.start)/Math.max(.001,part.end-part.start),0,1);
-        return {...part.sample(u),phase:part.phase};
+        const pose=part.sample(u);
+        let turnAhead=0;
+        if(pose.gait && index>=0){
+          // Ease into corners from both sides. Look into the turn before
+          // the feet follow, and come to rest at doors and queue positions.
+          for(const sign of [-1,1]){
+            const near=parts[index+sign];
+            const dt=sign>0 ? part.end-t : t-part.start;
+            if(!near || dt>.38)continue;
+            const adjacent=near.sample(sign>0?0:1);
+            const delta=adjacent.angle-pose.angle;
+            const angle=Math.atan2(Math.sin(delta),Math.cos(delta));
+            const blend=1-smoothstep(dt,0,Math.min(.3,(part.end-part.start)*.5));
+            if(!adjacent.gait)pose.gait*=1-blend;
+            if(sign>0)turnAhead=THREE.MathUtils.clamp(angle,-.46,.46)*(1-smoothstep(dt,0,.38));
+            pose.angle+=angle*blend*(adjacent.gait?.5:1);
+          }
+        }
+        return {...pose,phase:part.phase,turnAhead};
       }};
     });
   }
@@ -365,7 +408,19 @@ export function transitNetwork(o: OfficeObjects, scene: THREE.Group, floors: Flo
   function journey(from:THREE.Vector3,to:THREE.Vector3,clock:number,speed:number) {
     return journeys([{from,to,speed,id:"solo"}],clock).get("solo");
   }
-  return { journey,journeys,at,floors,banks,
+  function snapshot(){
+    return {cars:banks.flat().map(car=>car.snapshot()),bookings:reserveShuttle.snapshot()};
+  }
+  return { journey,journeys,at,floors,banks,snapshot,
+    restore(state:ReturnType<typeof snapshot>){
+      const cars=banks.flat();
+      if(cars.length!==state.cars.length)throw Error("Changed lift layout");
+      cars.forEach((car,i)=>car.restore(state.cars[i]));
+      reserveShuttle.restore(state.bookings);
+    },
+    replay(saved:Itinerary){
+      return party(saved.passengers.map(p=>({...p,from:new V().fromArray(p.from),to:new V().fromArray(p.to)})),saved.clock,saved);
+    },
     route(from:THREE.Vector3,to:THREE.Vector3) {
       const floor=at(to), origin=floor.room.position;
       const curve=paths.get(floor)!(from.clone().sub(origin),to.clone().sub(origin));

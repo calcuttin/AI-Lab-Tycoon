@@ -1,4 +1,4 @@
-import { Group, Quaternion, Vector3 } from "three";
+import { CanvasTexture, Group, Mesh, Quaternion, Vector3 } from "three";
 import { expect, it, vi } from "vitest";
 import { OfficeObjects } from "./officeObjects";
 import { employeeModel } from "./employeeModel";
@@ -18,6 +18,16 @@ function build(id: string, tile?: ModelPortrait) {
   const joint = (name: string) => actor.mesh.skeleton.getBoneByName(name)!;
   const position = (name: string) => joint(name).getWorldPosition(new Vector3());
   return { ...actor, room, joint, position, dispose: () => assets.dispose(room) };
+}
+
+function checkReach(actor: ReturnType<typeof build>){
+  const cup=actor.mesh.getObjectByName("Employee mug")!;
+  for(const elapsed of [0,.55,.7]){
+    actor.pose("coffee",3+elapsed,0,-1,false,false,false,1,true,
+      {coffeeElapsed:elapsed,coffeeSurface:.95,cue:1});
+    const pos=cup.getWorldPosition(new Vector3());
+    expect(pos.distanceTo(new Vector3(-.015,.95+.072*.77,.421))).toBeLessThan(.001);
+  }
 }
 
 it("fits each portrait to a single weighted, fully indexed character mesh", () => {
@@ -52,6 +62,7 @@ it("fits each portrait to a single weighted, fully indexed character mesh", () =
     const eyeHeight = actor.position("lids").y;
     expect(eyeHeight).toBeGreaterThan(1.44);
     expect(eyeHeight).toBeLessThan(1.82);
+    checkReach(actor);
     actor.dispose();
   }
   expect(faceShapes.size).toBe(50);
@@ -66,6 +77,7 @@ it("builds an articulated founder in the typing pose for every photo in the pick
     expect(actor.position("fingers.L").y).toBeCloseTo(.91, 0);
     expect(actor.mesh.geometry.attributes.position.array.every(Number.isFinite)).toBe(true);
     expect(actor.mesh.geometry.attributes.color.array.every(Number.isFinite)).toBe(true);
+    checkReach(actor);
     actor.dispose();
   }
 });
@@ -100,6 +112,34 @@ it("keeps the typing pose near the keyboard and bends both knees when sitting", 
     }
   }
   actor.dispose();
+});
+
+it.each([false,true])("aims the display target at the active workstation (standing=%s)", standing => {
+  const assets = new OfficeObjects(), room = new Group();
+  vi.spyOn(assets, "texture").mockImplementation(() => new CanvasTexture(document.createElement("canvas")));
+  const desk = assets.desk(room, 2, -1, 0, false, standing).group;
+  desk.rotation.y = Math.PI / 2;
+  desk.scale.setScalar(.83);
+  const panel = desk.children.find(child => child instanceof Mesh && child.material === assets.animatedScreens[0])!;
+  const seats = new Map([["worker", { desk, standing, working: true }]]);
+  const team = stageTeam(assets, room, 12, 10, seats, new Map());
+  team.tick(2);
+  const actor = team.actors.get("worker")!;
+  // The shader reads the last entry in the skeleton texture for each employee.
+  const target = actor.mesh.skeleton.bones.at(-1)!;
+  expect(target.name).toBe("displayTarget");
+  const point = desk.worldToLocal(target.getWorldPosition(new Vector3()));
+  expect(point.x).toBeCloseTo(panel.position.x, 4);
+  expect(point.y).toBeCloseTo(panel.position.y, 4);
+  // The luminous panel sits 35 mm forward of the monitor housing.
+  expect(Math.abs(point.z - panel.position.z)).toBeLessThan(.04);
+  const sitting = standing ? 0 : 1;
+  actor.pose("desk", 3, sitting, 1, false, false, false);
+  expect(target.position.length()).toBe(0);
+  actor.pose("desk", 4, sitting, 1, true, false, false);
+  actor.pose("coffee", 5, 0, 1, true, false, false);
+  expect(target.position.length()).toBe(0);
+  assets.dispose(room);
 });
 
 it("advances stride by distance and keeps the same pose during a pause", () => {
@@ -175,10 +215,13 @@ it("reflects recent launches, exhaustion and conflict without changing identity"
   function expression(feeling: Feeling) {
     actor.pose("desk", 2, 1, 1, false, false, false, 1, false,
       { demeanor: { ...demeanor(teammate, 4), feeling } });
-    return { mouth: actor.joint("corner.L").position.y, brow: actor.joint("brow.L").rotation.z };
+    return { mouth: actor.joint("corner.L").position.y, brow: actor.joint("brow.L").rotation.z,
+      cheek:actor.joint("cheek.L").position.y, lid:actor.joint("lids").scale.y };
   }
   const smile = expression("pleased");
   expect(expression("worried").mouth).toBeLessThan(smile.mouth);
+  expect(expression("worried").cheek).toBeLessThan(smile.cheek);
+  expect(expression("worried").lid).toBeGreaterThan(smile.lid);
   expect(expression("worried").brow * expression("tense").brow).toBeLessThan(0);
   expect(expression("pleased")).toEqual(smile);
   actor.dispose();
@@ -215,4 +258,40 @@ it("waits for the guest, turns the chair and coordinates voices and eye lines", 
   team.tick(25);
   expect(chair.rotation.y).toBeCloseTo(0);
   assets.dispose(room);
+});
+
+it("brings the mug rim to the lips of different body shapes, even when turning",()=>{
+  for(const portrait of [0,3,6,13,19,28,40,"staff-14"] as const){
+    const actor=build("demo",portrait);
+    const prop=actor.joint("hand.L").children.find(child=>child instanceof Group)!;
+    const cup=prop.children[0];
+    let contact=false;
+    for(let frame=0;frame<225;frame++){
+      actor.pose("coffee",frame/15,0,1,false,false,false,1,true,{yaw:.23,pitch:.08});
+      actor.room.updateMatrixWorld();
+      if(prop.getWorldQuaternion(new Quaternion()).w<.983){
+        const rim=cup.localToWorld(new Vector3(0,.078,-.059));
+        expect(rim.distanceTo(actor.position("lip"))).toBeLessThan(.008);
+        contact=true;
+      }
+    }
+    expect(contact).toBe(true);
+    actor.dispose();
+  }
+});
+
+it("moves individual fingers during a typing burst and freezes the gait on a ride",()=>{
+  const actor=build("desk",16);
+  let tapping=false;
+  for(let i=0;i<35;i++){
+    actor.pose("desk",i/15,1,1,true,false,false);
+    tapping ||= Math.abs(actor.joint("digit2.L").rotation.z-actor.joint("digit3.L").rotation.z)>.08;
+  }
+  expect(tapping).toBe(true);
+  actor.pose("walk",3,0,1,false,true,false,0);
+  const before=actor.distance;
+  actor.group.position.set(21,5,12);
+  actor.pose("walk",5,1,1,false,true,false,0);
+  expect(actor.distance).toBe(before);
+  actor.dispose();
 });

@@ -1,25 +1,27 @@
 import * as THREE from "three";
 import type { Employee } from "../store/gameStore";
+import type { ModelPortrait } from "../data/founderLooks";
 import { OfficeObjects } from "./officeObjects";
 import { employeeModel } from "./employeeModel";
 import { demeanor, type Demeanor } from "./employeeActing";
 
 // A local performance for the check-in. The office simulation stays paused.
-export function conversationView(canvas: HTMLCanvasElement, id: string, portrait?: number) {
+export function conversationView(canvas: HTMLCanvasElement, id: string, portrait?: ModelPortrait) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setSize(320, 320, false);
+  renderer.setSize(512, 512, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   const assets = new OfficeObjects();
   const scene = new THREE.Scene();
   const room = new THREE.Group();
   const actor = employeeModel(assets, room, id, portrait);
-  const camera = new THREE.OrthographicCamera(-.234, .234, .234, -.234, .1, 8);
-  camera.position.set(0, 1.632 * actor.height, 3);
-  const key = new THREE.DirectionalLight(0xffefe2, 2.15);
-  const rim = new THREE.DirectionalLight(0xffdebc, 2.5);
-  key.position.set(-3, 3, 5);
+  const camera = new THREE.PerspectiveCamera(22,1,.035,8);
+  camera.position.set(0,1.662*actor.height,1.26*actor.height);
+  camera.lookAt(0,1.618*actor.height,.055);
+  const key = new THREE.DirectionalLight(0xfff1e7, 2.25);
+  const rim = new THREE.DirectionalLight(0xffe1bb, 3.2);
+  key.position.set(-4, 3, 5);
   rim.position.set(4, 2, -3);
-  scene.add(room, key, rim, new THREE.HemisphereLight(0xfff8ec, 0xb7ad9c, 1.85));
+  scene.add(room, key, rim, new THREE.HemisphereLight(0xfffaff, 0xb7ada6, 1.43));
   room.rotation.y = -.19;
   let mood: Demeanor;
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -42,6 +44,7 @@ export function conversationView(canvas: HTMLCanvasElement, id: string, portrait
   return {
     update(person: Employee, day: number) {
       mood = demeanor(person, day);
+      assets.onTextureReady=refresh;
       refresh();
     },
     dispose() {

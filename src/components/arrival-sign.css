@@ -1,0 +1,46 @@
+.valley-film__movie {
+  position: relative;
+  overflow: hidden;
+}
+.valley-film__movie > video {
+  width: 100%;
+  height: 100%;
+  object-fit: inherit;
+}
+/* The layer is in master-film pixels. Its parent clips it to the same crop as the video. */
+.arrival-sign {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+.arrival-sign__face {
+  visibility: hidden;
+  transform-origin: 0 0;
+  background: linear-gradient(153deg, #142426, #25423b 75%, #263c37);
+  color: #f2e7d1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  box-shadow: inset 0 10px 28px #0002;
+}
+.arrival-sign__face[data-site="campus"] {
+  background: linear-gradient(170deg, #089488, #00927f);
+}
+.arrival-sign__face[data-site="building"] {
+  background: linear-gradient(160deg, #1a3334, #2f4442);
+}
+.arrival-sign__face span {
+  flex: none;
+  width: max-content;
+  max-width: 1840px;
+  font: 950 180px/1 "DM Sans Variable", sans-serif;
+  letter-spacing: -.025em;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  text-shadow: 1px 3px #cdc5b3, 3px 6px #ab9e88, 7px 13px 8px #0005;
+}

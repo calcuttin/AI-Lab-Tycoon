@@ -145,6 +145,7 @@ export function installEquipment(o:OfficeObjects, area:THREE.Group, size:OfficeS
       pantry(o,g,area,id==="full_kitchen",level,size==="house");
       break;
     case "coffee_corner": {
+      area.userData.worktop=g.position.y+.965;
       if(garage) {
         o.contact(g,0,0,2.47,1.37);
         garageBench(o,g,level,trim,night);

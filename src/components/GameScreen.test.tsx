@@ -19,7 +19,7 @@ it("waits for the player to finish reading before resuming a running company", a
   useGameStore.setState({
     activeStoryMilestone: storyMilestones.find(m => m.id === "first-ship"),
     isPaused: false,
-    gameSpeed: 4,
+    gameSpeed: 4, daySeconds: 1,
   });
   const methods = Object.getOwnPropertyDescriptors(HTMLDialogElement.prototype);
   Object.assign(HTMLDialogElement.prototype, { showModal() {}, close() {} });

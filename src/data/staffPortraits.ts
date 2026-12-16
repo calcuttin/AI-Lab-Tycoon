@@ -16,6 +16,13 @@ export const staffPortraitIds = [
 const legacyPortraitIds = staffPortraitIds.slice(0, 9);
 export type StaffPortraitId = typeof staffPortraitIds[number];
 
+// Both 3D views and the portrait card must resolve the same saved hire.
+export function employeePortraitKey(person: { id: string; portrait?: number; portraitId?: string }) {
+  const tile = person.portrait;
+  return tile !== undefined && Number.isInteger(tile) && tile >= 0 && tile < 50
+    ? tile : getStaffPortraitId(person.id, person.portraitId);
+}
+
 export function getStaffPortraitId(id: string, saved?: string): StaffPortraitId {
   if (saved && staffPortraitIds.includes(saved as StaffPortraitId)) return saved as StaffPortraitId;
   // Older saves need no migration: employee ID alone supplies a stable fallback.

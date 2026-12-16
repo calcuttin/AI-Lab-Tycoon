@@ -1,3 +1,4 @@
+import { PayrollWarning } from './CompanyOperations';
 import { useState } from "react";
 import {
   useGameStore,
@@ -263,6 +264,7 @@ export default function EmployeesPanel({ navigate }: { navigate?: (view: View) =
                 hiring.
               </p>
             )}
+            <PayrollWarning spend={terms.cost} salary={candidate.salary} />
             {money < terms.cost && (
               <p>You need more cash to cover the signing cost.</p>
             )}

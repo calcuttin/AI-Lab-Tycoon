@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useGameStore, type ShippedProduct } from "../store/gameStore";
-import { nextRival, responses, rivals, type Reception } from "../store/valley";
+import { nextRival, responseTerms, rivals, type Reception } from "../store/valley";
 import EmployeePortrait from "./EmployeePortrait";
 import { Button } from "./ui/Primitives";
 
@@ -50,7 +50,9 @@ export function Reviews({ product, latest }: {product: ShippedProduct; latest: b
   const money = useGameStore(s => s.money);
   const review = product.reception;
   if (!review) return null;
-  const answered = review.response && responses[review.response];
+  const patch = responseTerms(product, 'patch');
+  const community = responseTerms(product, 'community');
+  const answered = review.response && responseTerms(product, review.response);
   return (
     <div className="reviews">
       <button className="reviews-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -72,15 +74,17 @@ export function Reviews({ product, latest }: {product: ShippedProduct; latest: b
           <RivalReply review={review} />
           {answered ? (
             <p className="response-result">✓ {answered.label} · +${answered.income}/day{answered.rep ? ` · +${answered.rep} rep` : ""}</p>
+          ) : !patch.income ? (
+            <p className="response-result">This market is saturated. Expand your original product or try another category.</p>
           ) : (
             <>
               <h4>Choose one follow-up</h4>
               <div className="deal-counters">
-                <button disabled={money < responses.patch.cost} onClick={() => respond(product.id, "patch")}>
-                  Ship a patch · $1,200<small>Recover lost users · +$40/day</small>
+                <button disabled={money < patch.cost} onClick={() => respond(product.id, "patch")}>
+                  Ship a patch · $1,200<small>Recover lost users · +${patch.income}/day</small>
                 </button>
-                <button onClick={() => respond(product.id, "community")}>
-                  Host a user Q&amp;A · Free<small>Build trust · +$10/day and +3 rep</small>
+                <button disabled={!community.income} onClick={() => respond(product.id, "community")}>
+                  Host a user Q&amp;A · Free<small>{community.income ? `Build trust · +$${community.income}/day${community.rep ? " and +" + community.rep + " rep" : ""}` : "Audience exhausted"}</small>
                 </button>
               </div>
             </>

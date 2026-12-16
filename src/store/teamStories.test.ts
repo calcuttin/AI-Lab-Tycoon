@@ -186,3 +186,23 @@ it("sends a small team to a staffed building only when four real seats are avail
   expect(scheduleOffice(staff.slice(1),office,plans,1).some(m=>m.teamMeeting)).toBe(false);
   expect(scheduleOffice(staff,office,{...plans,7:[desk(2),desk(3)]},1).some(m=>m.teamMeeting)).toBe(false);
 });
+
+it("keeps the office clock and camera through a game save and drops stale travel on a new run",()=>{
+  const checkpoint={layout:12,following:people[0].id,deskTime:0,
+    travel:{clock:62.43,people:[],routes:[],network:undefined,plan:0}};
+  const detach=state().officeTravel.attach(()=>checkpoint);
+  state().saveGame();
+  const save=JSON.parse(localStorage.getItem("aiLabTycoonSave")!);
+  expect(save.officeTravel.checkpoint.travel.clock).toBe(62.43);
+  checkpoint.travel.clock=71;
+  detach();
+  expect(state().officeTravel()?.travel.clock).toBe(71);
+  state().initializeGame();
+  expect(state().officeTravel()).toBeUndefined();
+  expect(state().loadGame()).toBe(true);
+  expect(state().officeTravel()).toMatchObject({following:people[0].id,travel:{clock:62.43}});
+  save.officeTravel.checkpoint.travel.clock=null;
+  localStorage.setItem("aiLabTycoonSave",JSON.stringify(save));
+  expect(state().loadGame()).toBe(true);
+  expect(state().officeTravel()).toBeUndefined();
+});

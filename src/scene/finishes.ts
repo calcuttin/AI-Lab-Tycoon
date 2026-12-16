@@ -27,6 +27,9 @@ export function finishes(o:OfficeObjects) {
           : surfaceMaps(o,wide && (f.material==="Oak"||f.material==="Walnut")?"boards":surfaceKinds[f.material],
               wide?3:1,wide?4:1);
         if(Boolean(m.map)!==Boolean(style.map)||Boolean(m.bumpMap)!==Boolean(style.bumpMap))m.needsUpdate=true;
+        // A loaded worktop may have a scan normal in addition to the
+        // authored grain. Switching finish replaces both surface layers.
+        if(m.normalMap||m.aoMap){m.normalMap=null;m.aoMap=null;m.needsUpdate=true;}
         Object.assign(m,style);
         m.color.set(f.color);
         s.mesh.material=m;

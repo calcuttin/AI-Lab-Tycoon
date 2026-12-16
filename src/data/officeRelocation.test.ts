@@ -1,3 +1,4 @@
+import { moveEstablishedCompany } from '../testing/lease';
 import { describe, expect, it } from "vitest";
 import {
   officeLayouts,
@@ -38,10 +39,10 @@ describe("moving office equipment", () => {
     game().initializeGame();
     useGameStore.setState({ money: 2000000 });
     game().styleOffice({ accent: "Lagoon", greenery: true, night: true, floor: "Slate" });
-    game().upgradeOfficeSize();
+    moveEstablishedCompany();
     expect(game().installUpgrade("workshop","server_closet")).toBe(true);
     expect(game().upgradeSlot("workshop")).toBe(true);
-    for (let i=0;i<3;i++) game().upgradeOfficeSize();
+    for (let i=0;i<3;i++) moveEstablishedCompany();
     expect(game().office.size).toBe("medium");
     expect(game().moveEquipment("server","kitchen")).toBe(false);
     expect(game().moveEquipment("server","conf_room")).toBe(true);
@@ -117,7 +118,7 @@ describe("moving office equipment", () => {
   it("charges relocation and keeps upgrades accessible in the actual store", () => {
     useGameStore.getState().initializeGame();
     useGameStore.getState().installUpgrade("corner_1", "coffee_corner");
-    useGameStore.getState().upgradeOfficeSize();
+    moveEstablishedCompany();
     const state = useGameStore.getState();
     expect(state.money).toBe(94000);
     expect(state.office.size).toBe("house");

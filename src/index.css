@@ -2401,7 +2401,7 @@ body { font-optical-sizing:auto; }
 h1,h2,h3,.page-heading { text-wrap:balance; }
 .metric,.tour-stop,.scene-live,.office-channels { font-variant-numeric:tabular-nums; }
 .office-channels { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
-.office-channels button { font-size:13px; font-weight:650; padding:8px 12px; color:#edf1e8; background:#29312d; border:1px solid #455148; border-radius:8px; }
+.office-channels button { max-width:100%; overflow-wrap:anywhere; line-height:1.45; font-size:13px; font-weight:650; padding:8px 12px; color:#edf1e8; background:#29312d; border:1px solid #455148; border-radius:8px; }
 .office-channels span { font-weight:500; color:#b6c6b8; margin-left:6px; }
 .office-channels button:is(:hover,[aria-pressed=true]) { color:var(--accent); border-color:#93bb74; }
 .scene-bottom > span,.scene-live,.tour-stop,.office-name,.office-travel,.scene-controls .wall-mode {font-size:12px;letter-spacing:.01em;}

@@ -1,3 +1,4 @@
+import { projectTypes } from '../data/projectTypes';
 import type { Competitor, Project, ShippedProduct } from './gameStore';
 
 export const rivals = {
@@ -170,8 +171,13 @@ const fieldTests: Record<string, string[]> = {
 export function launchOutlook(project: Project, baseQuality: number, sales: number, index: number) {
   const rival = nextRival(index);
   const { metric, target } = rivals[rival];
+  // A category that already starts at 10 cannot gain another quality point.
+  // Credit its extra testing in reviews, keeping a demo distinct from a
+  // polished release even if a great team hits the ceiling on both.
+  const standard = projectTypes.find(t => t.id === project.type)?.baseTime ?? project.maxProgress;
+  const testing = baseQuality === 10 ? Math.sign(project.maxProgress - standard) : 0;
   const stars = Math.min(5, Math.max(1, Math.round(
-    2.5 + (project.quality - baseQuality) * 0.8 + project.quality * 0.13
+    2.5 + (project.quality - baseQuality + testing) * 0.8 + project.quality * 0.13
   )));
   const metrics = { quality: project.quality, speed: project.workdays, team: project.team.length, stars, sales };
   const won = metric === 'speed' ? (metrics.speed ?? Infinity) <= target : metrics[metric] >= target;
@@ -202,10 +208,10 @@ export const labShare = (companies: Competitor[]) =>
   Math.max(0, Number((100 - companies.reduce((total, c) => total + c.marketShare, 0)).toFixed(10)));
 
 // Transfer audience from the featured rival. Never mint market share or wipe out a rival.
-export function compete(companies: Competitor[], reception: Reception) {
+export function compete(companies: Competitor[], reception: Reception, demand = 1) {
   const opponent = companies.find(c => c.id === reception.rival);
   const gain = Math.max(0, Math.min((opponent?.marketShare ?? 0) - 0.5,
-    reception.stars * 0.25 + (reception.won ? 1.5 : 0)));
+    (reception.stars * 0.25 + (reception.won ? 1.5 : 0)) * demand));
   const quote = rivals[reception.rival][reception.won ? 'win' : 'loss'];
   return {
     companies: companies.map(c => c !== opponent ? c : {
@@ -215,9 +221,15 @@ export function compete(companies: Competitor[], reception: Reception) {
   };
 }
 
+export function responseTerms(product: ShippedProduct, response: Response) {
+  const offer = responses[response];
+  const demand = product.demand ?? 1;
+  return { ...offer, income: Math.floor(offer.income * demand), rep: Math.floor(offer.rep * demand) };
+}
+
 export function launchIncome(product: ShippedProduct) {
   const response = product.reception?.response;
-  return product.dailyRevenue + (response ? responses[response].income : 0);
+  return product.dailyRevenue + (response ? responseTerms(product, response).income : 0);
 }
 
 export function rivalRecord(products: ShippedProduct[]) {

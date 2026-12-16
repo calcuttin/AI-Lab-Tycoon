@@ -20,22 +20,20 @@ export default function WelcomePanel({ onClose }: { onClose: () => void }) {
           <div>
             <span>01</span>
             <p>
-              <strong>Build something that works.</strong>Hire from the Team
-              tab, then assign them a project.
+              <strong>Build something that works.</strong>Start a project yourself or hire a team. Each new product line reaches a different audience.
             </p>
           </div>
           <div>
             <span>02</span>
             <p>
-              <strong>Keep the humans operational.</strong>Manage morale,
-              payroll, and the sacred coffee supply.
+              <strong>Keep the humans operational.</strong>Cover payroll with subscriptions and contracts. Investors are optional.
             </p>
           </div>
           <div>
             <span>03</span>
             <p>
               <strong>Press play. Embrace the chaos.</strong>Time starts paused.
-              Space runs the simulation.
+              Space starts the clock. A campaign day takes 24 seconds at 1×. The game menu also offers quick play.
             </p>
           </div>
         </div>

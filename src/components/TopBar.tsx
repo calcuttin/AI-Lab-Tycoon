@@ -1,3 +1,4 @@
+import { getTimeSystem } from "../systems/time";
 import { useState } from "react";
 import { useGameStore } from "../store/gameStore";
 import { showNotification } from "../systems/feedback";
@@ -19,6 +20,7 @@ export default function TopBar({
   const size = useGameStore(s => s.office.size);
   const night = useGameStore(s => !!s.office.design?.night);
   const date = useGameStore((s) => s.currentDate);
+  const daySeconds = useGameStore(s => s.daySeconds);
   const speed = useGameStore((s) => s.gameSpeed);
   const paused = useGameStore((s) => s.isPaused);
   const [muted, setMuted] = useState(getAudioManager().isMuted());
@@ -38,7 +40,8 @@ export default function TopBar({
             year: "numeric",
           })}
         </span>
-        <div className="time-controls">
+        <div className="time-controls" title={`One day every ${daySeconds / (speed || 1)}s · Change pace in the game menu`}>
+          <progress className="day-progress" aria-label="Current workday" max={1} ref={el => getTimeSystem().setIndicator(el)} />
           <Button
             icon={paused ? "play" : "pause"}
             aria-label={paused ? "Play" : "Pause"}
@@ -89,6 +92,9 @@ export default function TopBar({
           {menu && (
             <div className="game-menu">
               <Button onClick={() => { setMenu(false); onRename(); }}>Rename company</Button>
+              <Button onClick={() => useGameStore.getState().setDaySeconds(daySeconds === 24 ? 1 : 24)}>
+                {daySeconds === 24 ? "Switch to quick play · 1s/day" : "Switch to campaign · 24s/day"}
+              </Button>
               <Button onClick={() => { setMenu(false); setHelp(true); }}>
                 How to play
               </Button>

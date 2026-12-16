@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { useShallow } from "zustand/react/shallow";
+import { eventCapital, exitTerms, ownership } from "../store/investors";
 import { backgrounds } from "../data/founder";
 import CharacterPortrait from "./CharacterPortrait";
 import EventArtwork from "./EventArtwork";
@@ -44,6 +47,18 @@ function Incident({ event }: { event: GameEvent }) {
   const day = useGameStore(s => s.daysPlayed);
   const company = useGameStore(s => s.companyName);
   const size = useGameStore(s => s.office.size);
+  const capital = useGameStore(useShallow(s => event.choices.map(c => {
+    if (!c.effects.capital) return undefined;
+    const result = eventCapital(s, c.effects);
+    if (!result) return null;
+    if (c.effects.capital === "sell") {
+      const { bid, proceeds } = exitTerms(s);
+      return `$${bid.toLocaleString()} bid · $${s.debt.toLocaleString()} debt paid · $${proceeds.toLocaleString()} to you · +${result.funding!.exit!.bonus.toLocaleString()} Legacy`;
+    }
+    if (c.effects.capital === "counter") return undefined;
+    return `${ownership(result.funding!.deals).toFixed(1)}% founder ownership after signing`;
+  })));
+  const [confirmSale, setConfirmSale] = useState(false);
 
   const characterId = [
     ["Russ", "russ"], ["Gilfoyle", "gilfoyle"], ["Dinesh", "dinesh"], ["Jared", "jared"],
@@ -73,14 +88,29 @@ function Incident({ event }: { event: GameEvent }) {
             <span>${cash.toLocaleString()} cash</span><span>{points} research points</span>
           </div>
           <div className="choice-grid">
-            {event.choices.filter(c => availableToFounder(c, origin)).map(choice => {
+            {confirmSale && (
+              <button className="choice-card" onClick={() => setConfirmSale(false)}>
+                <strong>Go back</strong>
+                <small>Keep your stake and review the other options.</small>
+              </button>
+            )}
+            {event.choices.map((choice, i) => {
+              const sale = choice.effects.capital === "sell";
+              if (!availableToFounder(choice, origin) || (confirmSale && !sale)) return null;
+              if (capital[i] === null && !sale) return null;
               const issue = choiceIssue(choice.effects, cash, points, teamSize);
               return (
-                <button className="choice-card" key={choice.id} disabled={!!issue}
-                  onClick={() => useGameStore.getState().handleEventChoice(event.id, choice.id)}>
+                <button className="choice-card" key={choice.id} disabled={!!issue || capital[i] === null}
+                  onClick={() => {
+                    if (sale && !confirmSale) setConfirmSale(true);
+                    else useGameStore.getState().handleEventChoice(event.id, choice.id);
+                  }}>
                   {choice.origin && <small className="specialty-label">{backgrounds[choice.origin].title} option</small>}
-                  <strong>{choice.label}</strong>
-                  {choice.description && <small>{choice.description}</small>}
+                  <strong>{confirmSale ? "Confirm sale of all shares" : choice.label}</strong>
+                  {confirmSale ? <small>Ownership goes to 0%. You give up the IPO and future rounds for this run.</small>
+                    : choice.description && <small>{choice.description}</small>}
+                  {capital[i] && <small>{capital[i]}</small>}
+                  {sale && capital[i] === null && <small className="loss">The bid must cover outstanding debt.</small>}
                   <Consequences effects={choice.effects} teamSize={teamSize} />
                   {issue && <small className="loss">{issue}</small>}
                 </button>

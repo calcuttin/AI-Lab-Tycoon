@@ -1,3 +1,5 @@
+import type { OfficeCheckpoint } from "../store/officeTravel";
+import { identitySeed } from "../data/employeeIdentity";
 import type { Workspace } from "../data/workspace";
 import { officeDisplays, type BoardProject, type DisplayKind } from "./officeDisplays";
 import { foothills } from "./landscaping";
@@ -39,6 +41,8 @@ import {
 } from "../data/officeLayouts";
 
 export interface OfficeSceneData {
+  resume?:OfficeCheckpoint;
+  onResume?:(id:string|null)=>void;
   companyName?: string;
   // Preview routines use the same paused, visibility-aware time as the actors.
   onOfficeSecond?: (second:number) => void;
@@ -58,6 +62,7 @@ export interface OfficeSceneData {
 }
 export type { JourneyStatus } from "./routines";
 export interface OfficeSceneController {
+  checkpoint:()=>OfficeCheckpoint|undefined;
   projects:(items:BoardProject[])=>void;
   display:(kind:DisplayKind)=>void;
   viewSite: (site: number) => void;
@@ -190,6 +195,7 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
       surface.map=assets.texture(1024,768,c=>garageFloor(c,aggregate));
       surface.bumpMap!.repeat.set(2,1.5);
       surface.color.set("#ffffff");
+      assets.garageFinish(surface,width,depth);
     }
     surface.map!.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
     const floor = assets.mesh(
@@ -285,6 +291,7 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
     markers.set(slot.id, marker);
     if(plan && slot.type==="workstation") marker.visible=false;
     if (slot.type === "workstation") {
+      zone.userData.workstations=true;
       const members = zones[workSlots.indexOf(slot)];
       if (slot.site && !editing) {
         const labels = Object.entries(data.assignments ?? {}).filter(([,id])=>id===slot.id)
@@ -299,7 +306,7 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
         const scale=seat.scale??1;
         const center=localPoint(seat,0,-.35*scale);
         const desk=assets.desk(zone,center.x-x,center.z-z,i,
-          !!upgrade && upgrade.id !== "basic_desks",upgrade?.id === "standing_desks");
+          upgrade?.id==="dev_workstations"||upgrade?.id==="standing_desks",upgrade?.id==="standing_desks");
         desk.group.scale.setScalar(scale);
         desk.group.rotation.y=angle(seat);
         if(seat.cubicle && upgrade?.id!=="pod_workstations") cubicle(assets,desk.group,trim);
@@ -307,25 +314,13 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
         shadow.position.y = .041/scale;
         assets.contact(shadow,0,.21,2.21,1.87);
         dressDesk(assets,desk.group,upgrade?.id??"basic_desks",i,installed?.level??1,garage||data.size==="house");
-        if (installed && installed.level >= 3 && desk.standing) {
-          assets.box(desk.group,.485,.33,-.02,.275,.62,.55,trim).userData.part="base";
-          for (const h of [.2,.47]) assets.box(desk.group,.485,h,.264,.15,.022,.035,"#4b504e");
-        }
         if ((garage || data.size==="house") && (!upgrade || upgrade.id==="basic_desks")) {
           if (i === 0 && (!installed || installed.level===1)) deskLamp(assets, desk.group, data.night);
         }
         const employee = members[i];
         const officeDesk=employee && privateDesks.get(employee.id);
         const home=officeDesk??desk;
-        if (installed && installed.level > 1) {
-          // Clip a light bar above the displays instead of passing an
-          // articulated lamp through the left panel.
-          const h=desk.standing ? 1.16 : .86;
-          assets.box(desk.group,-.35,h+.775,-.18,.054,.082,.086,"#262826");
-          assets.box(desk.group,-.35,h+.823,-.121,.602,.031,.083,"#262826");
-          assets.box(desk.group,-.35,h+.804,-.105,.558,.011,.046,trim).material=assets.glow("#fff0be");
-        }
-        if(employee)personalDesk(assets,home.group,employee,home.standing,!!officeDesk || !!upgrade && upgrade.id!=="basic_desks",!!officeDesk);
+        if(employee)personalDesk(assets,home.group,employee,home.standing,!!officeDesk || upgrade?.id==="dev_workstations" || desk.standing,!!officeDesk);
         if(seat)register(seat,desk.group);
         if (employee && !employee.away) seats.set(employee.id, { portrait: employee.portrait, desk: home.group, chair: home.chair, standing: home.standing, working: employee.working });
       }
@@ -370,6 +365,8 @@ export function createOfficeScene(
   let enclosed=false;
   const neighbors=data.size==="half"?fifthFloorNeighbors(assets,scene,data.night):undefined;
   const team = stageTeam(assets, room, width, depth, seats, stations, transit);
+  const layout=identitySeed(JSON.stringify([data.size,data.assignments,data.floorPlans,data.upgrades,
+    data.employees.map(e=>[e.id,e.role,!!e.away]),[...seats.keys()]]));
   const people=Array.from(team.actors.values(),actor=>actor.group);
   if (onTalk) for (const { group } of team.actors.values()) clickable.push(group);
   const tag = document.createElement("span");
@@ -395,7 +392,10 @@ export function createOfficeScene(
   const displays=officeDisplays(assets,data,floors.length?floors.map(f=>f.room):[room],width);
   const batches = floors.map(f => batchOffice(f.root));
   let wallsBatched=false;
-  const syncBatches = garage || transit ? undefined : batchOffice(room);
+  // Garage door panels and cutaway walls have independent visibility.
+  // Instance only the workstation bays there, including moving chairs.
+  const deskBays=garage?clickable.filter(zone=>zone.userData.workstations):undefined;
+  const syncBatches=transit?undefined:batchOffice(room,deskBays);
   const ceiling = garage ? undefined : interiorCeiling(assets,data.size,data.night);
   if(ceiling)scene.add(ceiling);
   const raycaster = new THREE.Raycaster();
@@ -520,7 +520,7 @@ export function createOfficeScene(
       needsRender = true;
       if (progress === 1) {
         flight = undefined;
-        orbitLimits(hold || enclosed || following===founderId || (!!following && !!transit) || position.x < target.x);
+        orbitLimits(hold || enclosed || !!following || position.x < target.x);
       }
     };
   }
@@ -549,6 +549,20 @@ export function createOfficeScene(
     eye.z=THREE.MathUtils.clamp(eye.z,origin.z-depth/2+.38,origin.z+depth/2-.38);
     eye.y=target.y+Math.sqrt(Math.max(0,reach**2-(eye.x-target.x)**2-(eye.z-target.z)**2));
     return eye;
+  }
+  function followTarget(actor:NonNullable<ReturnType<typeof team.actors.get>>) {
+    const {group,head}=actor;
+    const target=group.position.clone();
+    // Track the upper chest as the player zooms in. Do not let a seated
+    // employee's screen or a standing employee's waist become the focal point.
+    const near=autoAngle ? 0 : 1-THREE.MathUtils.smoothstep(controls.getDistance()/group.scale.y,.85,2.1);
+    target.y+=1.12*group.scale.y;
+    if(near){
+      const face=head.getWorldPosition(new THREE.Vector3());
+      face.y+=.032*group.scale.y;
+      target.lerp(face,near);
+    }
+    return target;
   }
   function followOffset(group:THREE.Group) {
     const scale = group.scale.y;
@@ -588,7 +602,7 @@ export function createOfficeScene(
       const host=team.actors.get(visit.host)!.group.position;
       return new THREE.Vector3(host.x-group.position.x,1.47,Math.min(3.25,Math.max(1.9,.46-group.position.z)));
     }
-    if(group.userData.employeeId===founderId && !team.trips.has(founderId) && !team.visits.has(founderId)){
+    if(!team.trips.has(id) && !team.visits.has(id) && !trackedTrip){
       // Look across the keyboard toward the face, even at a rotated private desk.
       const delta=new THREE.Vector3(1.44,.63,.82).applyQuaternion(group.quaternion).multiplyScalar(scale);
       const origin=transit?.at(group.position).room.position??room.position;
@@ -671,7 +685,7 @@ export function createOfficeScene(
       cutaway(tracked ? tracked.group : undefined);
     }
     if (tracked && !flight) {
-      const target = tracked.group.position.clone().add(new THREE.Vector3(0, 1.12*tracked.group.scale.y, 0));
+      const target = followTarget(tracked);
       if(autoAngle && trackedTrip?.riders) {
         const station=trackedTrip.meeting && stations.get(trackedTrip.meeting);
         if(station && trackedTrip.phase==="In meeting"){
@@ -686,7 +700,7 @@ export function createOfficeScene(
           }
         }
       }
-      if ((transit || enclosed || following===founderId) && autoAngle) {
+      if (autoAngle) {
         const offset=camera.position.clone().sub(controls.target);
         const desired=followOffset(tracked.group);
         // Cut between the lobby and the glass side once the doors have
@@ -700,7 +714,7 @@ export function createOfficeScene(
       camera.lookAt(target);
     }
     assets.animatedScreens.forEach((m, i) => {
-      m.emissiveIntensity = 0.45 + Math.sin(time * 1.5 + i) * 0.08;
+      m.emissiveIntensity = 0.61 + Math.sin(time * .74 + i) * 0.012;
     });
     assets.leds.forEach((led, i) => {
       (led.material as THREE.MeshStandardMaterial).emissiveIntensity =
@@ -717,7 +731,7 @@ export function createOfficeScene(
         && Math.abs(eye.x-origin.x)<width/2 && Math.abs(eye.z-origin.z)<depth/2;
       if(ceiling.visible)ceiling.position.copy(origin);
     }
-    view.render();
+    view.render(tracked && !flight ? controls.getDistance() : 0);
     positionTag();
     needsRender = false;
   });
@@ -784,7 +798,19 @@ export function createOfficeScene(
       selectedBay=id;
       highlight(hoveredBay);
     },
+    checkpoint(){
+      if(initialized && !reducedMotion.matches)return {layout,travel:team.snapshot(),following,deskTime};
+    },
     routine(moments) {
+      const saved=data.resume;
+      if(!initialized && !reducedMotion.matches && saved?.layout===layout && team.restore(saved.travel,moments)){
+        time=saved.travel.clock;
+        deskTime=saved.deskTime;
+        initialized=true;
+        needsRender=true;
+        data.onResume?.(saved.following);
+        return;
+      }
       // Restore local room occupants immediately, but always start remote
       // visitors at their own desk so they have to take the lift.
       if(!initialized && !reducedMotion.matches && moments.some(m=>m.visitSite || m.teamMeeting || m.outside)){
@@ -805,7 +831,7 @@ export function createOfficeScene(
       const actor = id && team.actors.get(id);
       if (!actor) { controls.minDistance = garage ? width * 0.65 : 5; return frame(); }
       const scale = actor.group.scale.y;
-      controls.minDistance = 1.35*scale;
+      controls.minDistance = .68*scale;
       const target = actor.group.position.clone().add(new THREE.Vector3(0, 1.12*scale, 0));
       fly(target.clone().add(followOffset(actor.group)), target);
     },

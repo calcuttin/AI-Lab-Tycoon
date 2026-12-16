@@ -12,14 +12,13 @@ export interface CompanyPhase {
   description: string;
   icon: string;
   requirement: {
-    money?: number;
+    revenue?: number;
     reputation?: number;
     employees?: number;
     projectsCompleted?: number;
     researchCompleted?: number;
   };
   rewards: {
-    unlockFunding?: boolean;
     passiveIncomeBonus?: number; // multiplier e.g. 1.1 = +10%
     reputationGain?: number;
   };
@@ -39,15 +38,15 @@ export const companyPhases: CompanyPhase[] = [
     name: 'Growth Stage',
     description: 'You have traction. Investors are starting to notice.',
     icon: '📈',
-    requirement: { money: 250_000, reputation: 25, employees: 3, projectsCompleted: 3 },
-    rewards: { unlockFunding: true, reputationGain: 10 },
+    requirement: { revenue: 125_000, reputation: 25, employees: 3, projectsCompleted: 3, researchCompleted: 1 },
+    rewards: { passiveIncomeBonus: 1.05, reputationGain: 10 },
   },
   {
     id: 'scale',
     name: 'Scale-Up',
     description: 'Scaling the team and the vision. The market is listening.',
     icon: '🚀',
-    requirement: { money: 1_000_000, reputation: 75, employees: 10, projectsCompleted: 10 },
+    requirement: { revenue: 1_500_000, reputation: 75, employees: 10, projectsCompleted: 8, researchCompleted: 3 },
     rewards: { passiveIncomeBonus: 1.1, reputationGain: 15 },
   },
   {
@@ -55,7 +54,7 @@ export const companyPhases: CompanyPhase[] = [
     name: 'Unicorn',
     description: '$1B+ valuation energy. You are the disruptor.',
     icon: '🦄',
-    requirement: { money: 5_000_000, reputation: 150, employees: 25, projectsCompleted: 25 },
+    requirement: { revenue: 9_000_000, reputation: 150, employees: 25, projectsCompleted: 12, researchCompleted: 6 },
     rewards: { passiveIncomeBonus: 1.25, reputationGain: 25 },
   },
   {
@@ -63,7 +62,7 @@ export const companyPhases: CompanyPhase[] = [
     name: 'Empire',
     description: 'Industry-defining. Your lab is the standard.',
     icon: '🏛️',
-    requirement: { money: 25_000_000, reputation: 300, employees: 50, projectsCompleted: 50 },
+    requirement: { revenue: 48_000_000, reputation: 300, employees: 50, projectsCompleted: 15, researchCompleted: 9 },
     rewards: { passiveIncomeBonus: 1.5, reputationGain: 50 },
   },
   {
@@ -71,7 +70,7 @@ export const companyPhases: CompanyPhase[] = [
     name: 'Legend',
     description: 'The endless frontier. There is no ceiling.',
     icon: '♾️',
-    requirement: { money: 100_000_000, reputation: 500, employees: 100, projectsCompleted: 100 },
+    requirement: { revenue: 100_000_000, reputation: 500, employees: 100, projectsCompleted: 17, researchCompleted: 12 },
     rewards: { passiveIncomeBonus: 2, reputationGain: 100 },
   },
 ];

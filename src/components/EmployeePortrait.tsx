@@ -1,3 +1,4 @@
+import { employeePortraitKey } from "../data/staffPortraits";
 import CharacterPortrait from "./CharacterPortrait";
 import type { Employee } from "../store/gameStore";
 
@@ -5,8 +6,8 @@ import type { Employee } from "../store/gameStore";
 export default function EmployeePortrait({ employee, className = "employee-avatar" }: {
   employee: Pick<Employee, "id" | "portraitId" | "portrait"> & { name?: string }; className?: string;
 }) {
-  const tile = employee.portrait;
-  if (tile !== undefined && tile >= 0 && tile < 50) {
+  const tile = employeePortraitKey(employee);
+  if (typeof tile === "number") {
     return <span className="employee-avatar staff-portrait" aria-hidden="true" style={{
       backgroundImage: "url(/team/portraits-" + (tile < 25 ? "a" : "b") + ".jpg)",
       backgroundSize: "500% 500%",

@@ -362,3 +362,39 @@ it.each([0,76])("takes three pairs outside on day %i, uses real bench seats and 
   expect(team.journeys()).toEqual([]);
   for(const [id,position] of homes)expect(team.actors.get(id)!.group.position.equals(position)).toBe(true);
 });
+
+it.each(["Riding lift","Waiting for shuttle","Riding shuttle","Leaving shuttle"])(
+  "resumes a group during %s without rebooking seats or lifts",phase=>{
+    function create(){
+      const {o,scene,floors,network}=setup("campus");
+      const seats=new Map(["one","two","host1","host2"].map((id,i)=>[id,{
+        desk:o.group(floors[i<2?3:10].room,i%2?3:-3,-2),working:true,standing:false
+      }]));
+      const team=stageTeam(o,scene,18,13,seats,new Map(),network);
+      const plan=["one","two"].map((id,i)=>({kind:"pair" as const,ids:["host"+(i+1),id],
+        visitSite:floors[10].site.id,title:"Visit",line:""}));
+      return {team,network,plan,dispose:()=>o.dispose(scene)};
+    }
+    const original=create(),loaded=create();
+    original.team.plan(original.plan);
+    const trip=original.team.trips.get("one")!;
+    let t=0;
+    while(t<trip.duration && trip.journey!.sample(t).phase!==phase)t+=.25;
+    expect(t).toBeLessThan(trip.duration);
+    original.team.tick(t);
+    const saved=JSON.parse(JSON.stringify(original.team.snapshot()));
+    expect(saved.routes).toHaveLength(1);
+    expect(loaded.team.restore(saved,loaded.plan)).toBe(true);
+    for(;t<trip.duration+3;t+=.53){
+      original.team.tick(t);
+      loaded.team.tick(t);
+      expect(loaded.team.journeys()).toEqual(original.team.journeys());
+      expect(loaded.network.snapshot()).toEqual(original.network.snapshot());
+      for(const [id,person] of original.team.actors){
+        const resumed=loaded.team.actors.get(id)!;
+        expect(resumed.group.position.distanceTo(person.group.position)).toBeLessThan(.00001);
+        expect(resumed.distance).toBeCloseTo(person.distance);
+      }
+    }
+    original.dispose();loaded.dispose();
+  });

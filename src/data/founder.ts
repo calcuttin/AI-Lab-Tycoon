@@ -127,7 +127,7 @@ export function chapterGoal(s: Company) {
   const chapter = s.founder?.journal.length ?? 0;
   if (chapter === 1 && !s.employees.length) return 'Hire your first teammate';
   if (chapter === 2 && !s.totalProjectsCompleted) return 'Ship your first product';
-  if (chapter === 3 && !s.funding.deals.length && s.totalProjectsCompleted < 3) return 'Sign a funding deal or ship three products';
+  if (chapter === 3 && !s.funding.deals.some(deal => deal.cash > 0) && s.totalProjectsCompleted < 3) return 'Sign a funding deal or ship three products';
   if (chapter === 4 && s.employees.length < 6 && s.office.level < 4) return 'Grow to six people or move to West Wing';
   if (chapter === 5 && s.office.level < 6 && s.totalProjectsCompleted < 10) return 'Move to Skyline Floors or ship ten products';
   if (chapter >= chapterTitles.length) return 'Story complete';
@@ -179,7 +179,7 @@ export function founderChapter(s: Company) {
       ],
     };
     case 3: return {
-      text: (s.funding.deals.length ? 'After your funding round, ' : 'After three launches without a funding deal, ') +
+      text: (s.funding.deals.some(deal => deal.cash > 0) ? 'After your funding round, ' : 'After three launches without a funding deal, ') +
         b.visitor + ' slides a napkin across the table. It says “exclusive rights” and has a number on the back. ' +
         (third.choice === 'press' ? 'They brought your magazine cover.' : 'They want every signature from the release poster.'),
       choices: [

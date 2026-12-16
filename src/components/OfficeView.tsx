@@ -1,5 +1,7 @@
 import { founderId } from "../data/contributors";
 import { useContributors } from "../hooks/useContributors";
+import { useWorkload } from "../hooks/useWorkload";
+import { labSchedule } from "../store/labSchedule";
 import { FounderNotice } from "./FounderStory";
 import UpgradeArtwork from "./UpgradeArtwork";
 import UpgradePreview from "./UpgradePreview";
@@ -17,7 +19,9 @@ import OfficeDesigner from "./OfficeDesigner";
 import OfficeJourney from "./OfficeJourney";
 import { officeStyles } from "../data/officeStyles";
 import { OfferNotice, RivalChallenge, Stars } from "./ValleyNews";
-import { ownership } from "../store/investors";
+import { CashFlow, LeaseChecklist } from "./CompanyOperations";
+import { leaseTerms } from "../store/operations";
+import { incubatorOwnership } from "../store/investors";
 import { lazy, Suspense, useRef, useState } from "react";
 import { useGameStore, calculateUpgradeBonuses } from "../store/gameStore";
 import {
@@ -53,11 +57,10 @@ export default function OfficeView({
   navigate?: (view: View) => void;
 }) {
   const office = useGameStore((s) => s.office);
-  const employees = useGameStore((s) => s.employees);
+  const workload = useWorkload();
+  const { employees, founder, projects } = workload;
   const roster = useContributors();
-  const founder = useGameStore(s => s.founder);
   const money = useGameStore((s) => s.money);
-  const projects = useGameStore((s) => s.projects);
   const reputation = useGameStore((s) => s.reputation);
   const research = useGameStore((s) => s.researchPoints);
   const days = useGameStore((s) => s.daysPlayed);
@@ -83,6 +86,7 @@ export default function OfficeView({
   }
   const wins = useGameStore(s => s.shippedProducts.filter(p => p.reception?.won).length);
   const launches = useGameStore(s => s.totalProjectsCompleted);
+  const canMove = useGameStore(s => !!leaseTerms(s)?.eligible);
   const [expand, setExpand] = useState(false);
   const companyName = useGameStore(s => s.companyName);
   const officeLayouts = companyLayouts(companyName);
@@ -110,9 +114,12 @@ export default function OfficeView({
       )
     : 0;
   const present = roster.filter(e => !e.career?.leaveUntil);
-  const working = present.filter((e) =>
-    projects.some((p) => p.team.includes(e.id)),
-  ).length;
+  const schedule = labSchedule(workload);
+  const working = new Set([
+    ...schedule.projectShares.keys(), ...schedule.crew ?? [],
+    ...Array.from(schedule.assignments.values(), a => a.person.id),
+  ]).size;
+  const blocked = projects.length - schedule.builds.length;
   const upgrades = selected
     ? getUpgradesForSlot(selected.type, office.size)
     : [];
@@ -125,8 +132,8 @@ export default function OfficeView({
   const paused = useGameStore((s) => s.isPaused);
   const needsTeam = !roster.length;
   const ready = working > 0 && paused;
-  const welcome = firstLaunch && !employees.length && !projects.length && days === 0;
-  const guide = firstLaunch && !needsTeam && !projects.length;
+  const welcome = firstLaunch && !employees.length && !projects.length && !working && days === 0;
+  const guide = firstLaunch && !needsTeam && !projects.length && !working;
   const title = welcome && office.size === "hacker_den" ? "Welcome to the garage."
     : guide ? "Your team is ready."
     : firstLaunch ? "Your first launch."
@@ -140,10 +147,11 @@ export default function OfficeView({
         title={title}
         description={welcome && office.size === "hacker_den"
           ? `${founder ? founder.name + " is at the workbench. Build solo or hire your first teammate." : "Start by hiring your first teammate."} ${dollars(money)} in the bank.`
-          : ready ? "The clock is paused. Press Play to get your team building."
+          : ready ? "The clock is paused. Press Play to get your team working."
+          : blocked ? `${blocked} ${blocked === 1 ? 'project needs' : 'projects need'} more people. Reassign teammates or wait for them to return from leave.`
           : guide ? "Pick a product and give your team their first assignment."
           : office.size === "hacker_den" ? "Big ideas. Borrowed furniture. A completely reasonable burn rate."
-          : `${layout.name} · ${working} building, ${present.length - working} available. ${layout.baseCapacity + bonuses.capacity - employees.length} open seats.`}
+          : `${layout.name} · ${working} working, ${present.length - working} idle. ${layout.baseCapacity + bonuses.capacity - employees.length} open seats.`}
         action={
           <Button
             icon={ready ? "play" : needsTeam ? "team" : "projects"}
@@ -185,8 +193,8 @@ export default function OfficeView({
             Team morale <Icon name="team" size={15} />
           </span>
           <strong>
-            {needsTeam ? "—" : morale}
-            {!needsTeam && <em>/ 100</em>}
+            {!employees.length ? "—" : morale}
+            {!!employees.length && <em>/ 100</em>}
           </strong>
           <small>
             {employees.length
@@ -206,12 +214,14 @@ export default function OfficeView({
             <em> rep</em>
           </strong>
           <small>
-            {Math.round(research)} research points · {projects.length} active
-            projects
+            {Math.round(research)} research points · {schedule.builds.length} active {schedule.builds.length === 1 ? 'project' : 'projects'}
           </small>
           <div className="metric-line lilac" />
         </div>
       </div>
+      <CashFlow contracts={() => navigate?.("contracts")} moved={() => {
+        setSelectedId(null); setSiteId(undefined); setEditing(undefined); setArrival(0);
+      }} />
       <div className="hq-grid">
         <section className="office-panel" ref={panel}>
           {arrival > 0 && <div className="arrival" key={arrival} role="status">
@@ -272,12 +282,12 @@ export default function OfficeView({
           <div className="office-footnote">
             <span>
               <span className="status-dot" />
-              {working} building · {present.length - working} available
+              {working} working · {present.length - working} idle
             </span>
             <span>{dollars(office.rent)} monthly rent</span>
           </div>
           {(!sites.length || site) && <OfficeDesigner site={site} />}
-          <OfficeJourney companyName={companyName} onReplay={layout => onScreen?.({ layout, replay: true })} size={office.size} launches={launches} wins={wins} deals={deals.length} onExplore={() => setExpand(true)} />
+          <OfficeJourney ready={canMove} companyName={companyName} onReplay={layout => onScreen?.({ layout, replay: true })} size={office.size} launches={launches} wins={wins} deals={deals.length} onExplore={() => setExpand(true)} />
           <div className="area-picker">
             <div className="area-picker-heading">
               <span className="eyebrow">{site?.label ?? "OFFICE AREAS"}</span>
@@ -493,8 +503,7 @@ export default function OfficeView({
                             <Icon name="arrow" size={15} />
                           </span>
                           <small>
-                            {project.team.length} people assigned · {progress}%
-                            complete
+                            {schedule.builds.includes(project) ? `${project.team.length} assigned` : 'On hold · needs staff'} · {progress}% complete
                           </small>
                           <div className="ui-progress">
                             <div style={{ width: `${progress}%` }} />
@@ -510,7 +519,7 @@ export default function OfficeView({
                   <span className="mentor-avatar">EB</span>
                   <div>
                     Erik Bachmann
-                    <small>Incubator owner · {(ownership(deals) / 9).toFixed(1)}% stake</small>
+                    <small>Incubator owner · {incubatorOwnership(deals).toFixed(1)}% stake</small>
                   </div>
 
                 </div>
@@ -552,6 +561,7 @@ export default function OfficeView({
               </Suspense>
             </div>
             <p>{officeStyles[next.id].detail}</p>
+            <LeaseChecklist />
             <div className="bonus-list">
               <div>
                 <span>One-time relocation</span>
@@ -572,7 +582,7 @@ export default function OfficeView({
             </p>
             <Button
               variant="primary"
-              disabled={money < next.upgradeCost}
+              disabled={!canMove}
               onClick={() => {
                 useGameStore.getState().upgradeOfficeSize();
                 if (useGameStore.getState().office.size !== next.id) return;

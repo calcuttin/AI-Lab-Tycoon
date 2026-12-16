@@ -20,7 +20,7 @@ export function appearance(id: string) {
 // 3 close crop, 4 tied back, 5 shaved. Each tile keeps its palette in 3D.
 type Look = [number, number, string, number, ("glasses" | "beard" | "both")?];
 const looks: Look[] = [
-  [1,0,"466c78",0],[0,1,"92502e",2,"beard"],[1,0,"792f43",4,"glasses"],[3,0,"655e40",3,"beard"],[0,2,"9d4928",0],
+  [1,0,"466c78",0],[0,1,"855235",2,"beard"],[1,0,"792f43",4,"glasses"],[3,0,"655e40",3,"beard"],[0,2,"9d4928",0],
   [2,0,"4c4c55",2,"both"],[1,1,"be791e",2],[1,0,"505538",1],[0,1,"556043",0],[0,1,"385071",2,"both"],
   [1,0,"9e4228",0],[3,0,"793849",0,"beard"],[0,3,"486781",4],[1,3,"a47641",1,"glasses"],[2,0,"dbc6ae",0],
   [0,1,"71673e",2],[1,1,"465473",0,"glasses"],[1,0,"a84328",2,"beard"],[3,0,"66633d",2],[1,0,"793142",1],

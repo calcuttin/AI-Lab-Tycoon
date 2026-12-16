@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { chapterProgress, chapters as openingChapters, openingDuration, foundingChapters, foundingDuration } from "../intro/opening";
 import Icon from "./ui/Icon";
+import ArrivalSign from "./ArrivalSign";
 import type { OfficeLayout } from "../data/officeLayouts";
 
 const moveChapters = [
@@ -116,24 +117,27 @@ export default function OpeningFilm({ variant = "opening", move, replay, muted, 
   return (
     <>
       {!founding && !move && <link rel="preload" href={portrait ? "/intro/day-one-portrait.jpg" : "/intro/day-one.jpg"} as="image" fetchPriority="low" />}
-      <video
+      <div
         className={`valley-film__movie${portrait && !move ? " valley-film__movie--portrait" : ""}`}
         data-arrived={(founding || !!move) && !paused && elapsed >= duration - 0.48}
-        ref={ref}
-        playsInline
-        muted={silent}
-        poster={path + ".jpg"}
-        src={path + ".mp4"}
-        aria-label={move ? move.name + ". " + move.description : founding
-          ? "Leaving downtown, we follow the train to a pin over garage 404. The door rolls up and the lights reveal two desks under a Day One sign."
-          : "We zoom from Earth into the San Francisco Bay Area and sweep through a miniature Silicon Valley as it races from its first funding round to an IPO. A For Lease sign flips into view, the AI Lab Tycoon title rises and the door of Garage 404 rolls up to reveal two desks under a Day One sign."}
-        onLoadedMetadata={() => setReady(true)}
-        onTimeUpdate={event => setElapsed(event.currentTarget.currentTime)}
-        onWaiting={() => setBuffering(true)}
-        onPlaying={() => setBuffering(false)}
-        onEnded={() => onFinish()}
-        onError={() => onFinish(true)}
-      />
+      >
+        <video ref={ref}
+          playsInline
+          muted={silent}
+          poster={path + ".jpg"}
+          src={path + ".mp4"}
+          aria-label={move ? move.name + ". " + move.description : founding
+            ? "Leaving downtown, we follow the train to a pin over garage 404. The door rolls up and the lights reveal two desks under a Day One sign."
+            : "We zoom from Earth into the San Francisco Bay Area and sweep through a miniature Silicon Valley as it races from its first funding round to an IPO. A For Lease sign flips into view, the AI Lab Tycoon title rises and the door of Garage 404 rolls up to reveal two desks under a Day One sign."}
+          onLoadedMetadata={() => setReady(true)}
+          onTimeUpdate={event => setElapsed(event.currentTarget.currentTime)}
+          onWaiting={() => setBuffering(true)}
+          onPlaying={() => setBuffering(false)}
+          onEnded={() => onFinish()}
+          onError={() => onFinish(true)}
+        />
+        <ArrivalSign video={ref} move={move?.id} opening={!founding && !move} portrait={portrait} />
+      </div>
       <footer className="valley-film__transport">
         <div className="valley-film__transport-row">
           <div className="valley-film__playback">

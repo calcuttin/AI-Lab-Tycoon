@@ -75,7 +75,8 @@ it('keeps identity, relationships and the chosen branch through all six chapters
   expect(game().founder!.journal.at(-1)?.outcome).toContain(profile('maker').network);
   expect(game().employees[0].experience).toEqual(hire.experience);
   expect(game().employees[0].life?.memories.some(m => m.text.includes('Met Rae'))).toBe(true);
-  game().prestigeReset();
+  store.setState({ companyPhase: 'scale' });
+  expect(game().prestigeReset()).toBe(true);
   expect(game().founder).toEqual({ ...profile('maker'), journal: [] });
 });
 

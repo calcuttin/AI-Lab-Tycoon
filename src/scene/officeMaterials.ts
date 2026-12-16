@@ -96,7 +96,86 @@ export function createOfficeMaterials(onReady: () => void) {
       });
     });
   }
+  // The garage overlay spans the entire slab. The scanned relief instead
+  // repeats every four metres. Fabric keeps the player's upholstery colour.
+  const details = new Map<string,Promise<THREE.MeshStandardMaterialParameters|null>>();
+  async function detail(material:THREE.MeshStandardMaterial, asset:"garage_floor"|"fabric_pattern_07",
+    u:number,v:number) {
+    const key=[asset,u,v].join("/");
+    const slab=asset==="garage_floor";
+    if(!details.has(key))details.set(key,load(asset,slab).then(base=>{
+      if(!base||disposed)return null;
+      function tile(source:THREE.Texture){
+        const map=source.clone();
+        map.wrapS=map.wrapT=THREE.RepeatWrapping;
+        map.repeat.set(u,v);map.anisotropy=8;map.needsUpdate=true;
+        textures.add(map);
+        return map;
+      }
+      const relief=slab?.31:.27;
+      return {
+        ...(base.color?{map:tile(base.color)}:{}),
+        normalMap:tile(base.normal),roughnessMap:tile(base.rough),
+        normalScale:new THREE.Vector2(relief,relief),bumpMap:null,
+      };
+    }));
+    const maps=await details.get(key);
+    if(!maps||disposed)return;
+    if(slab){
+      material.aoMap=material.map;
+      material.aoMapIntensity=.35;
+      material.roughness=.84;
+    }
+    material.setValues(maps);material.needsUpdate=true;
+    onReady();
+  }
+
+  // Keep the player's stain independent of the photographed table's
+  // original varnish. Derive a neutral reflectance map once for the scene.
+  let timber: Promise<THREE.MeshStandardMaterialParameters | null> | undefined;
+  function worktop(material: THREE.MeshStandardMaterial) {
+    timber ??= load("wood_table_worn", true).then(base => {
+      if (!base?.color || disposed) return null;
+      const source = base.color.image as HTMLImageElement;
+      const canvas = document.createElement("canvas");
+      canvas.width = source.width;
+      canvas.height = source.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+      ctx.drawImage(source, 0, 0);
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const pixels = data.data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const value = .51 * pixels[i] + .38 * pixels[i + 1] + .11 * pixels[i + 2];
+        pixels[i] = pixels[i + 1] = pixels[i + 2] = 102 + 1.55 * value;
+      }
+      ctx.putImageData(data, 0, 0);
+      const albedo = new THREE.CanvasTexture(canvas);
+      albedo.colorSpace = THREE.SRGBColorSpace;
+      albedo.name = "Worktop grain";
+      textures.add(albedo);
+      const prepare = (texture: THREE.Texture) => {
+        // Clone sampling state so other props can still tile the raw scan.
+        const map = texture.clone();
+        map.wrapS = map.wrapT = THREE.RepeatWrapping;
+        map.anisotropy = 8;
+        map.needsUpdate = true;
+        textures.add(map);
+        return map;
+      };
+      return { map: prepare(albedo), normalMap: prepare(base.normal), normalScale: new THREE.Vector2(.33, .33),
+        roughnessMap: prepare(base.rough), roughness: .72, bumpMap: null };
+    });
+    return timber.then(params => {
+      if (disposed || !params) return;
+      material.setValues(params);
+      material.needsUpdate = true;
+      onReady();
+    });
+  }
   return {
+    worktop,
+    detail,
     apply,
     applyProps,
     dispose() {

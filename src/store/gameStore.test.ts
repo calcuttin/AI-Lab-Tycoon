@@ -1,3 +1,4 @@
+import { moveEstablishedCompany } from '../testing/lease';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   applyEmployeeMoraleForDay,
@@ -39,7 +40,7 @@ describe('gameStore', () => {
   it('keeps the player’s company name through moves, renames, saves and prestige', () => {
     const game = useGameStore.getState;
     game().initializeGame('  Lime   Street  ');
-    game().upgradeOfficeSize();
+    moveEstablishedCompany();
     expect(game().companyName).toBe('Lime Street');
     const money = game().money;
     game().renameCompany('Echo & Co.');
@@ -49,7 +50,8 @@ describe('gameStore', () => {
     game().initializeGame();
     expect(game().loadGame()).toBe(true);
     expect(game()).toMatchObject({ companyName: 'Echo & Co.', money, office: { size: 'house' } });
-    game().prestigeReset();
+    useGameStore.setState({ companyPhase: 'scale' });
+    expect(game().prestigeReset()).toBe(true);
     expect(game().companyName).toBe('Echo & Co.');
   });
 
@@ -517,35 +519,64 @@ describe('gameStore', () => {
       totalRevenueEver: 100_000,
     });
 
-    useGameStore.getState().prestigeReset();
+    useGameStore.setState({ companyPhase: 'scale' });
+    expect(useGameStore.getState().prestigeReset()).toBe(true);
 
     expect(useGameStore.getState().unlockedAchievements).toContain('100k');
   });
 
-  it('creates a monthly report when the month rolls over', () => {
+  it('closes each month with its own bill while keeping new-day income on the new month', () => {
+    const game = useGameStore.getState;
+    const february = new Date(2024, 1, 1).toISOString();
     useGameStore.setState({
       currentDate: new Date(2024, 0, 31),
       isPaused: false,
-      projects: [],
+      dailyChallenge: null,
+      weeklyChallenge: null,
+      shippedProducts: [{ id: 'app', name: 'Test', dailyRevenue: 110, unlockedAt: '2024-01-25' }],
       dailyLogs: [{
         date: new Date(2024, 0, 31).toISOString(),
         revenue: 400,
-        expenses: 100,
+        expenses: 0,
         projectsCompleted: 2,
         events: ['event-a'],
       }],
     });
 
-    useGameStore.getState().advanceDay();
-    const report = useGameStore.getState().monthlyReport;
-
-    expect(report).toMatchObject({
+    const cash = game().money;
+    game().advanceDay();
+    expect(game().money).toBe(cash - 500 + 110);
+    expect(game().monthlyReport).toMatchObject({
+      billedOn: february,
       revenue: 400,
-      expenses: 100,
+      expenses: 500,
       projectsCompleted: 2,
       events: ['event-a'],
     });
-    expect(useGameStore.getState().dailyLogs).toHaveLength(1);
+    expect(game().dailyLogs).toMatchObject([{ date: february, revenue: 110, expenses: 500 }]);
+    game().dismissMonthlyReport();
+    expect(game().loadGame()).toBe(true);
+    expect(game().lastReport).toMatchObject({ revenue: 400, expenses: 500 });
+
+    useGameStore.setState({
+      currentDate: new Date(2024, 1, 29),
+      office: { ...game().office, rent: 950 },
+      employees: [{
+        id: 'staff', name: 'Jordan', role: 'researcher', salary: 6000, morale: 100, traits: [],
+        skills: { research: 5, development: 3, creativity: 1, management: 3 },
+      }],
+      quietReports: true, isPaused: false, dailyChallenge: null, weeklyChallenge: null,
+    });
+    game().advanceDay();
+    expect(game().monthlyReport).toBeNull();
+    expect(game().lastReport).toMatchObject({
+      billedOn: new Date(2024, 2, 1).toISOString(),
+      revenue: 110,
+      expenses: 6950,
+      projectsCompleted: 0,
+      events: [],
+    });
+    expect(game().money).toBe(cash - 500 - 6950 + 220);
   });
 
   it('only awards interior design after furnishing beyond the starter desks', () => {
@@ -562,13 +593,22 @@ describe('gameStore', () => {
       acceptedOnDay: 0,
     };
 
-    const firstDay = updateContractsForDay([activeContract], 1);
+    const state = useGameStore.getState();
+    const qualified = {
+      ...state,
+      employees: [{
+        id: 'a', name: 'Ari', role: 'engineer' as const, salary: 6000, morale: 100, traits: [],
+        skills: { ...contract.requiredSkills, management: 2 },
+      }],
+    };
+    const firstDay = updateContractsForDay([activeContract], 1, qualified);
     expect(firstDay.contracts[0].status).toBe('active');
     expect(firstDay.revenue).toBe(0);
 
     const finalDay = updateContractsForDay(
       [{ ...activeContract, progress: contract.workRequired - 1 }],
       contract.workRequired,
+      qualified,
     );
     expect(finalDay.contracts[0].status).toBe('completed');
     expect(finalDay.revenue).toBe(contract.reward);

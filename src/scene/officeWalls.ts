@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { garageLining } from "./garage";
 import { campusTrim } from "./architecture";
 import { accents, officeStyles } from "../data/officeStyles";
 import type { OfficeSceneData } from "./createOfficeScene";
@@ -38,13 +39,8 @@ export function officeWalls(o:OfficeObjects,room:THREE.Group,data:OfficeSceneDat
       body.userData.shellPart="walls";
     }
     if(!base){
-      o.box(parent,x,.15,.088,width,.21,.048,trim);
-      if(garage){
-        o.box(parent,x,.52,.095,width,1,.029,"#416758");
-        o.box(parent,x,1.06,.104,width,.085,.035,"#b34b26");
-        for(let i=1;i<width-1;i+=1.02)
-          o.box(parent,x-width/2+i,h/2,.13,.1,h,.11,"#a67349");
-      }
+      if(garage)garageLining(o,parent,x,width);
+      else o.box(parent,x,.15,.088,width,.21,.048,trim);
       if(home){
         // Lap siding, corner boards and a continuous fascia on the garden side.
         for(let y=.26;y<h-.2;y+=.24)o.box(parent,x,y,-.085,width,.024,.026,"#b29a76");

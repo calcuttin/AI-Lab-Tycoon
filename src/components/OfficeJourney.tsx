@@ -2,6 +2,7 @@ import { defaultCompanyName } from "../data/company";
 import { companyLayouts, type OfficeLayout, type OfficeSizeId } from "../data/officeLayouts";
 import { officeStyles } from "../data/officeStyles";
 import { Button } from "./ui/Primitives";
+import { LeaseChecklist } from "./CompanyOperations";
 
 function Building({ level }: {level: number}) {
   const rows = [1, 2, 2, 3, 3, 5, 6, 4][level];
@@ -21,7 +22,8 @@ function Building({ level }: {level: number}) {
   </svg>;
 }
 
-export default function OfficeJourney({size, companyName, launches, wins, deals, onExplore, onReplay}: {
+export default function OfficeJourney({ready, size, companyName, launches, wins, deals, onExplore, onReplay}: {
+  ready?: boolean;
   companyName?: string;
   onReplay: (office: OfficeLayout) => void;
   size: OfficeSizeId; launches: number; wins: number; deals: number; onExplore: () => void;
@@ -43,10 +45,13 @@ export default function OfficeJourney({size, companyName, launches, wins, deals,
         </li>)}
       </ol>
       {launches > 0 && <p className="shelf">Trophy shelf · {launches} shipped · {wins} rival {wins === 1 ? "win" : "wins"} · {deals} {deals === 1 ? "deal" : "deals"}</p>}
-      {next ? <div className="journey-next">
-        <span>{next.name} · {next.baseCapacity} base seats</span>
-        <Button icon="arrow" onClick={onExplore}>Explore expansion · ${next.upgradeCost.toLocaleString()}</Button>
-      </div> : <p>{officeStyles.campus.detail}</p>}
+      {next ? <>
+        <div className="journey-next">
+          <span>{next.name} · {ready ? "Ready to move" : next.baseCapacity + " base seats"}</span>
+          <Button icon="arrow" onClick={onExplore}>Explore expansion · ${next.upgradeCost.toLocaleString()}</Button>
+        </div>
+        <LeaseChecklist inline />
+      </> : <p>{officeStyles.campus.detail}</p>}
     </section>
   );
 }

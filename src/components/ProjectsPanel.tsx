@@ -6,9 +6,11 @@ import { useState } from "react";
 import type { View } from "./GameScreen";
 import { useGameStore, type Project } from "../store/gameStore";
 import ProjectPlanner from "./ProjectPlanner";
+import ProductGrowth from "./ProductGrowth";
 import { useTeamAssignment } from "../hooks/useTeamAssignment";
 import { Button, Badge, PageHeader } from "./ui/Primitives";
 import Icon from "./ui/Icon";
+import { minimumStaff, staffedProjects } from "../store/labSchedule";
 
 function ProjectCard({ project }: { project: Project }) {
   const {
@@ -33,12 +35,17 @@ function ProjectCard({ project }: { project: Project }) {
         <span className="object-icon">
           <Icon name="chip" size={24} />
         </span>
-        <Badge tone={teamMembers.length ? "green" : "amber"}>
-          {onLeave ? "ON LEAVE" : teamMembers.length ? "IN DEVELOPMENT" : "NEEDS A TEAM"}
+        <Badge tone={!impact.missing ? "green" : "amber"}>
+          {onLeave ? "ON LEAVE" : impact.missing ? "NEEDS STAFF" : "IN DEVELOPMENT"}
         </Badge>
       </div>
       <h3>{project.name}</h3>
       <p>{type?.description}</p>
+      {impact.missing > 0 ? (
+        <p role="status">Work is on hold. This project needs {minimumStaff(project)} active {minimumStaff(project) === 1 ? 'person' : 'people'}.
+          {teamMembers.some(e => e.career?.leaveUntil)
+            ? ' Wait for a return or assign cover.' : ` Assign ${impact.missing} more to resume.`}</p>
+      ) : <p>{impact.dailyProgress.toFixed(2)} work units/day · {impact.expectedQuality.toFixed(1)} estimated quality at launch</p>}
       <div className="project-progress-label">
         <span>Development progress</span>
         <strong>{progress}%</strong>
@@ -57,7 +64,7 @@ function ProjectCard({ project }: { project: Project }) {
         <div>
           <small>TIME TO LAUNCH</small>
           <strong>
-            {onLeave ? "On hold" : impact.etaDays === null ? "Unassigned" : `${impact.etaDays} ${impact.etaDays === 1 ? "day" : "days"}`}
+            {impact.etaDays === null ? "On hold" : `${impact.etaDays} ${impact.etaDays === 1 ? "day" : "days"}`}
           </strong>
         </div>
         <div>
@@ -85,6 +92,7 @@ function ProjectCard({ project }: { project: Project }) {
             onClick={() => removeFromTeam(e.id)}
           >
             {e.name}{e.id === founderId && " · Founder"}{e.career?.leaveUntil && " · Back day " + (e.career.leaveUntil + 1)}
+            {(impact.allocation.get(e.id) ?? 1) < 1 && ` · ${Math.round(100 * (impact.allocation.get(e.id) ?? 1))}% assigned`}
             <Icon name="close" size={11} />
           </button>
         ))}
@@ -128,6 +136,7 @@ export default function ProjectsPanel({ navigate }: { navigate?: (view: View) =>
   const products = useGameStore((s) => s.shippedProducts);
   const paused = useGameStore((s) => s.isPaused);
   const [open, setOpen] = useState(false);
+  const active = staffedProjects(projects, employees);
   const available = employees.filter(
     (e) => !e.career?.leaveUntil && !projects.some((p) => p.team.includes(e.id)),
   );
@@ -145,16 +154,17 @@ export default function ProjectsPanel({ navigate }: { navigate?: (view: View) =>
       />
       <div className="summary-strip">
         <span>
-          <strong>{projects.length}</strong> in development
+          <strong>{active.length}</strong> in development
         </span>
+        {active.length < projects.length && <span><strong>{projects.length - active.length}</strong> on hold</span>}
         <span>
-          <strong>{available.length}</strong> {available.length === 1 ? "person" : "people"} available
+          <strong>{available.length}</strong> can join a project
         </span>
         <span>
           <strong>{shipped}</strong> {shipped === 1 ? "product" : "products"} shipped
         </span>
       </div>
-      {paused && projects.some((p) => p.team.length > 0) && (
+      {paused && active.length > 0 && (
         <div className="next-move">
           <div><span className="eyebrow">SIMULATION PAUSED</span><h2>Your team is ready to build.</h2></div>
           <Button variant="primary" icon="play" onClick={() => useGameStore.getState().togglePause()}>Play simulation</Button>
@@ -201,10 +211,12 @@ export default function ProjectsPanel({ navigate }: { navigate?: (view: View) =>
                 <small>Launched {new Date(product.unlockedAt).toLocaleDateString("en-US")}
                   {product.quality != null && ` · ${product.quality.toFixed(1)}/10 quality`}
                   {product.launchRevenue != null && ` · $${product.launchRevenue.toLocaleString()} at launch`}
+                  {product.customers != null && ` · ${product.customers.toLocaleString()} subscribers`}
                 </small>
               </div>
               <strong>+${launchIncome(product).toLocaleString()}/day <small>base revenue</small></strong>
             </article>
+            <ProductGrowth product={product} />
             <Reviews product={product} latest={product === products[products.length - 1]} />
             </div>
           ))}

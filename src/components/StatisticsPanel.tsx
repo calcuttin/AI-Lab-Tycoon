@@ -1,4 +1,5 @@
 import { useGameStore } from '../store/gameStore';
+import { labSchedule } from '../store/labSchedule';
 import MiniChart from './MiniChart';
 
 export default function StatisticsPanel() {
@@ -25,7 +26,7 @@ export default function StatisticsPanel() {
     ? employees.reduce((sum, e) => sum + e.skills.development, 0) / employees.length
     : 0;
   const completedResearch = researchNodes.filter(n => n.completed).length;
-  const activeResearch = researchNodes.filter(n => n.progress > 0 && !n.completed).length;
+  const activeResearch = useGameStore(state => labSchedule(state).assignments.size);
 
   const stats = [
     { label: 'DAYS PLAYED', value: daysPlayed, color: '#b7d98e', icon: '📅' },

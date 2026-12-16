@@ -147,7 +147,7 @@ export const achievements: Achievement[] = [
   {
     id: 'training-expert',
     title: 'Training Expert',
-    description: 'Train 10 employees',
+    description: 'Complete 10 training sessions',
     icon: '🎓',
     unlocked: false,
     condition: () => false, // evaluated via isAchievementUnlocked in gameStore
@@ -284,7 +284,7 @@ export const achievements: Achievement[] = [
   {
     id: 'rooms-5',
     title: 'Office Planner',
-    description: 'Place 5 rooms',
+    description: 'Fill 5 office slots',
     icon: '📐',
     unlocked: false,
     condition: () => false, // evaluated via isAchievementUnlocked in gameStore
@@ -292,7 +292,7 @@ export const achievements: Achievement[] = [
   {
     id: 'rooms-10',
     title: 'Architect',
-    description: 'Place 10 rooms',
+    description: 'Fill 10 office slots',
     icon: '🏛️',
     unlocked: false,
     condition: () => false, // evaluated via isAchievementUnlocked in gameStore
@@ -300,7 +300,7 @@ export const achievements: Achievement[] = [
   {
     id: 'rooms-20',
     title: 'Master Builder',
-    description: 'Place 20 rooms',
+    description: 'Fill 20 office slots',
     icon: '🌆',
     unlocked: false,
     condition: () => false, // evaluated via isAchievementUnlocked in gameStore
@@ -308,7 +308,7 @@ export const achievements: Achievement[] = [
   {
     id: 'room-upgrade',
     title: 'Room Renovator',
-    description: 'Upgrade a room to level 2',
+    description: 'Raise an office upgrade to level 2',
     icon: '⬆️',
     unlocked: false,
     condition: () => false, // evaluated via isAchievementUnlocked in gameStore
@@ -316,7 +316,7 @@ export const achievements: Achievement[] = [
   {
     id: 'room-max-level',
     title: 'Perfection',
-    description: 'Upgrade a room to level 3',
+    description: 'Raise an office upgrade to level 3',
     icon: '✨',
     unlocked: false,
     condition: () => false, // evaluated via isAchievementUnlocked in gameStore
@@ -324,7 +324,7 @@ export const achievements: Achievement[] = [
   {
     id: 'room-dev-pit',
     title: 'Dev Den',
-    description: 'Build a Dev Pit',
+    description: 'Install Dev Workstations',
     icon: '💻',
     unlocked: false,
     condition: () => false, // evaluated via isAchievementUnlocked in gameStore
@@ -332,7 +332,7 @@ export const achievements: Achievement[] = [
   {
     id: 'room-server',
     title: 'Server Farm',
-    description: 'Build a Server Room',
+    description: 'Install a Server Closet or Server Room',
     icon: '🖥️',
     unlocked: false,
     condition: () => false, // evaluated via isAchievementUnlocked in gameStore
@@ -340,7 +340,7 @@ export const achievements: Achievement[] = [
   {
     id: 'room-gym',
     title: 'Fitness First',
-    description: 'Build a Fitness Center',
+    description: 'Install a Fitness Corner or Full Gym',
     icon: '🏋️',
     unlocked: false,
     condition: () => false, // evaluated via isAchievementUnlocked in gameStore
@@ -348,7 +348,7 @@ export const achievements: Achievement[] = [
   {
     id: 'room-exec',
     title: 'Corner Office',
-    description: 'Build an Executive Office',
+    description: 'Install an Executive Office',
     icon: '👔',
     unlocked: false,
     condition: () => false, // evaluated via isAchievementUnlocked in gameStore
@@ -356,7 +356,7 @@ export const achievements: Achievement[] = [
   {
     id: 'room-game',
     title: 'Recreational Activities',
-    description: 'Build a Game Room',
+    description: 'Install a Game Corner',
     icon: '🎮',
     unlocked: false,
     condition: () => false, // evaluated via isAchievementUnlocked in gameStore
@@ -364,7 +364,7 @@ export const achievements: Achievement[] = [
   {
     id: 'room-variety',
     title: 'Diverse Workspace',
-    description: 'Have 5 different room types',
+    description: 'Install 5 distinct types of office upgrades',
     icon: '🎨',
     unlocked: false,
     condition: () => false, // evaluated via isAchievementUnlocked in gameStore
@@ -372,7 +372,7 @@ export const achievements: Achievement[] = [
   {
     id: 'room-all-types',
     title: 'Complete Office',
-    description: 'Build every room type at least once',
+    description: 'Install 8 distinct types of office upgrades',
     icon: '🏆',
     unlocked: false,
     condition: () => false, // evaluated via isAchievementUnlocked in gameStore
@@ -380,7 +380,7 @@ export const achievements: Achievement[] = [
   {
     id: 'campus-full',
     title: 'Tech Campus',
-    description: 'Reach Campus size with 20+ rooms',
+    description: 'Install 20 upgrades on campus',
     icon: '🏙️',
     unlocked: false,
     condition: () => false, // evaluated via isAchievementUnlocked in gameStore

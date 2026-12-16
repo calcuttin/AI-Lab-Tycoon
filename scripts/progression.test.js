@@ -1,0 +1,321 @@
+// Run the daily game loop with the same choices available to a player. No state
+// injections, synthetic contracts or free cash. The longer sweep is opt-in.
+import { expect, test, vi } from 'vitest';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { defaultFounder, founderChapter } from '../src/data/founder';
+import { contributors, founderId } from '../src/data/contributors';
+import { projectTypes } from '../src/data/projectTypes';
+import { generateRandomEmployee } from '../src/data/recruiting';
+import { availableToFounder, choiceIssue } from '../src/data/events';
+import { useGameStore } from '../src/store/gameStore';
+import { leaseTerms, financeForecast } from '../src/store/operations';
+import { exitTerms } from '../src/store/investors';
+import { rolloutTerms } from '../src/store/demand';
+import { minimumStaff } from '../src/store/labSchedule';
+
+const game = useGameStore.getState;
+const origins = ['maker', 'designer', 'operator', 'academic'];
+const categories = ['engineer', 'researcher', 'designer', 'manager', 'engineer', 'researcher'];
+const sweep = Number(process.env.CAMPAIGN_SEEDS || 0);
+function begin(seed, funded, origin, cautious, name) {
+  let random = seed;
+  vi.spyOn(Math, 'random').mockImplementation(() => (random = (Math.imul(random,1664525)+1013904223) >>> 0) / 4294967296);
+  vi.spyOn(Date, 'now').mockReturnValue(1704067200000 + seed);
+  const saves = new Map();
+  vi.stubGlobal('localStorage', { getItem: k=>saves.get(k) ?? null, setItem: (k,v)=>saves.set(k,String(v)), removeItem:k=>saves.delete(k) });
+  game().initializeGame(name, { ...defaultFounder, origin });
+  let events = 0;
+  function prompts(){
+    for(let i=0; i<40; i++){
+      const s = game();
+      if(s.activeEvent){
+        const event = s.activeEvent;
+        const choices = event.choices.filter(c => availableToFounder(c,s.founder.origin) && !choiceIssue(c.effects,s.money,s.researchPoints,s.employees.length) && !c.effects.capital);
+        const pick = choices.find(c => !c.effects.fireEmployee && (c.effects.money ?? 0)>=0 && (c.effects.reputation ?? 0)>=0) ?? choices[0];
+        if (!pick) throw Error('No independent choice for '+event.id);
+        s.handleEventChoice(event.id,pick.id);
+        events++;
+      } else if(s.activeStoryMilestone) s.dismissStoryMilestone();
+      else if(s.monthlyReport) s.dismissMonthlyReport();
+      else if(s.funding.offer){
+        if(funded && !cautious) s.counterOffer('equity');
+        game().resolveOffer(funded);
+      } else if(s.isPaused) s.togglePause();
+      else return;
+    }
+    throw Error('Blocking prompt on day '+game().daysPlayed);
+  }
+  return { prompts, events: () => events };
+}
+
+function play(seed, funded, origin, approach) {
+  const offices = {house:null,small:null,half:null,medium:null,large:null,building:null,campus:null};
+  const stats = { seed, origin, funded, approach, first:null, growth:null, scale:null, unicorn:null, ipo:null,
+    shortfalls:0, peakDebt:0, stops90:0, care:0, reloads:0, firstYearLaunches:0, cash365:0,
+    lastStudy:0, lastLaunch:0, regional:null, national:null, international:null, enterprise:null, licensing:null,
+    restaffed:0, houseSales:0, houseDaysPaid:0, houseSubscriptions:0, coworkingSales:0 };
+  const markets=['regional','national','international','enterprise','licensing'];
+  const cautious = approach === 'cautious';
+  const cadence = cautious ? 5 : 2;
+  const { prompts, events } = begin(seed, funded, origin, cautious, 'Road Test');
+  function hire(){
+    const s=game();
+    const {net,overhead} = financeForecast(s);
+    const target = [2,4,7,11,17,26,43,51][s.office.level - 1];
+    if (s.employees.length>=target || s.money < 16000 + Math.max(overhead*.5,-net*1.5)) return;
+    const role = categories[s.employees.length % categories.length];
+    const recruit=generateRandomEmployee(s.employees,role,{founder:s.founder,experienced:s.daysPlayed>=60||s.totalProjectsCompleted>=2||s.office.level>=3,
+      source: !s.employees.length && origin!=='operator'?'network':'all'});
+    s.hireCandidate(recruit);
+  }
+  function plan(day){
+    const s=game();
+    if(s.projects.length >= (cautious ? 1 : 2))return;
+    const staff=contributors(s).filter(e=>!e.career?.leaveUntil&&!s.projects.some(p=>p.team.includes(e.id)));
+    const reserve=Math.max(3000, -financeForecast(s).net);
+    const candidates=projectTypes.filter(t=>s.unlockedProjectTypes.includes(t.id)&&t.minTeamSize<=staff.length&&
+      t.baseCost+reserve<=s.money && !s.projects.some(p=>p.type===t.id));
+    // Launch a second chatbot while waiting for the first study, then prioritize new lines.
+    const t=candidates.find(t=>!s.shippedProducts.some(p=>p.type===t.id)) ?? (s.shippedProducts.length<2 ? candidates[0] : null);
+    if(!t || !s.spendMoney(t.baseCost))return;
+    const polished=!cautious && day>40;
+    const team=staff.sort((a,b)=>Number(a.role==='researcher')-Number(b.role==='researcher')).slice(0,Math.min(t.maxTeamSize,t.minTeamSize+(day>=40?1:0)));
+    game().addProject({id:'day-'+day,name:t.name,type:t.id,team:team.map(e=>e.id),progress:0,
+      maxProgress:Math.round(t.baseTime*(polished?1.4:1)),quality:Math.min(10,t.baseQuality+Number(polished)),marketAppeal:t.marketAppeal,complexity:t.complexity});
+  }
+  function replaceDepartures(){
+    // Reassign an available teammate through the same action as Projects.
+    // A teammate on leave still holds their spot and can return as usual.
+    for (const project of game().projects) {
+      const missing=minimumStaff(project)-project.team.length;
+      if(missing<=0) continue;
+      const s=game();
+      const staff=contributors(s).filter(e=>!e.career?.leaveUntil&&!s.projects.some(p=>p.team.includes(e.id)));
+      if(staff.length<missing)continue;
+      s.updateProject(project.id,{team:[...project.team,...staff.slice(0,missing).map(e=>e.id)]});
+      stats.restaffed++;
+    }
+  }
+  game().installUpgrade('corner_1','coffee_corner');
+  game().setQuietReports(true);
+  if(!funded) game().resolveOffer('suspend');
+  prompts();
+  for(let d=0; d<(sweep?3900:2550); d++){
+    if(d%cadence===0){
+      const chapter=founderChapter(game());
+      if(chapter)game().decideChapter(game().founder.journal.length,chapter.choices[0].id);
+      for(const person of game().employees){
+        const req=person.career?.request;
+        if(!req)continue;
+        stats.care++;
+        const response=req.kind==='raise' && cautious?'compromise':'accept';
+        if(!game().respond(person.id,req.opened,response))game().respond(person.id,req.opened,'compromise');
+      }
+      if(game().debt && game().money>game().debt+20000)game().repayDebt();
+      const lease=leaseTerms(game());
+      if(lease?.eligible && game().money>=lease.next.upgradeCost+lease.reserve+15000){
+        if(lease.next.id==='house'){
+          stats.houseSales=game().totalRevenueEver;
+          stats.houseSubscriptions=lease.daily;
+          stats.houseDaysPaid=game().subscriptionHistory.filter(amount=>amount>=300).length;
+        } else if(lease.next.id==='small')stats.coworkingSales=game().totalRevenueEver;
+        game().upgradeOfficeSize();
+        if(game().office.size!==lease.next.id)throw Error('Lease state disagrees with preview');
+        offices[lease.next.id]=d;
+      }
+      if(d>0 && d% (cautious ? 10 : 6)===0)hire();
+      replaceDepartures();
+      plan(d);
+      const current=game();
+      // Idle research staff lead the next study; reserve cash for payroll.
+      const next=current.researchNodes.find(n=>n.unlocked&&!n.completed&&!n.progress&&n.cost+Math.max(7500,-financeForecast(current).net)<current.money);
+      if(next && (origin!=='academic' || game().totalProjectsCompleted>0) && (!cautious || !current.researchNodes.some(n=>n.progress&&!n.completed)))current.startResearch(next.id);
+      if(!current.contracts.some(c=>c.status==='active') && (d<270 || financeForecast(current).net < 0 || d%30===0)){
+        for(const c of current.contracts.filter(c=>c.status==='available' && c.stream!==3).sort((a,b)=>b.reward/b.workRequired-a.reward/a.workRequired)){
+          if(game().acceptContract(c.id))break;
+        }
+      }
+      if(d%10===0){
+        const {money,shippedProducts,totalRevenueEver}=game();
+        const rollout = shippedProducts.map(p=>({p,t:rolloutTerms(p,d,totalRevenueEver)}))
+          .filter(({t})=>t?.ready && money>t.cost+Math.max(30000,financeForecast(game()).overhead))
+          .sort((a,b)=>b.t.income-a.t.income)[0];
+        if(rollout){
+          const express=funded && !cautious && money > rollout.t.expressCost + 2*financeForecast(game()).overhead;
+          if (!game().rollOutProduct(rollout.p.id,express))throw Error('Market terms disagree with store');
+          stats[markets[rollout.t.level-1]]??=d;
+        }
+      }
+      if(sweep && offices.campus && exitTerms(game()).canList)game().takeCompanyPublic();
+    }
+    prompts();
+    const beforeDebt=game().debt;
+    const studies=game().unlockedTechnologies.length;
+    game().advanceDay();
+    const s=game();
+    if(s.daysPlayed!==d+1)throw Error('Clock stopped at '+d);
+    if(s.money<0||!Number.isFinite(s.money))throw Error('Invalid funds');
+    if(s.debt>beforeDebt)stats.shortfalls++;
+    stats.peakDebt=Math.max(stats.peakDebt,s.debt);
+    if(d<90&&(s.activeStoryMilestone||s.activeEvent||s.meetingOpen||s.monthlyReport||s.isPaused))stats.stops90++;
+    if(s.unlockedProjectTypes.includes('agi') && !s.unlockedTechnologies.includes('agi-research'))throw Error('AGI bypass');
+    if(s.shippedProducts.length)stats.first??=d+1;
+    if(s.projectsCompletedThisDay)stats.lastLaunch=d+1;
+    if(s.unlockedTechnologies.length>studies)stats.lastStudy=d+1;
+    if(s.companyPhase==='growth')stats.growth??=d+1;
+    if(s.companyPhase==='scale')stats.scale??=d+1;
+    if(s.companyPhase==='unicorn')stats.unicorn??=d+1;
+    prompts();
+    if(s.projectsCompletedThisDay) for(const p of s.shippedProducts.slice(-s.projectsCompletedThisDay)){
+      game().respondToReviews(p.id,cautious||game().money<20000?'community':'patch');
+    }
+    if(d===364){stats.firstYearLaunches=s.shippedProducts.length;stats.cash365=game().money;}
+    if([49,89,364,799,1100,1499,2099].includes(d)){
+      const before=game();
+      before.saveGame();
+      if(!game().loadGame()||game().money!==before.money||game().debt!==before.debt||game().leaseStart!==before.leaseStart||game().office.size!==before.office.size||game().daysPlayed!==d+1)throw Error('Reload lost progress');
+      expect(game().subscriptionHistory).toEqual(before.subscriptionHistory);
+      stats.reloads++;
+    }
+    if(game().fundingRound==='ipo'){stats.ipo=d;break;}
+    if(!sweep&&offices.campus)break;
+  }
+  const s=game();
+  return {...stats,...offices,events:events(),days:s.daysPlayed,phase:s.companyPhase,cash:s.money,debt:s.debt,subscriptions:financeForecast(s).daily,
+    monthly:financeForecast(s).overhead,employees:s.employees.length,launches:s.totalProjectsCompleted,tech:s.unlockedTechnologies.length,
+    contracts:s.totalContractsCompleted,deals:s.funding.deals.filter(d=>d.round!=='ipo').length,chapters:s.founder.journal.length,revenue:s.totalRevenueEver};
+}
+
+test('a careful founder can earn every lease with or without investors',()=>{
+  const rows=[];
+  for(let i=0; i<(sweep||1); i++) for(const funded of [false,true]){
+    try{
+      const row=play(26072+i*3001,funded,origins[i%4], i%8<4 ? 'balanced' : 'cautious');
+      rows.push(row);
+    }finally{
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  }
+  if(sweep){
+    mkdirSync('output/system-review',{recursive:true});
+    const fields=Object.keys(rows[0]);
+    writeFileSync('output/system-review/campaigns.csv',[fields,...rows.map(r=>fields.map(k=>r[k]))].map(r=>r.join(',')).join('\n')+'\n');
+  }
+  for(const row of rows){
+    const detail=JSON.stringify(row);
+    // Broad tuning guardrails, independent of the actual lease rules.
+    const steps=['first','house','small','half','medium','large','building','campus'];
+    let prior=0;
+    for(const step of steps){
+      expect(row[step], step+' · '+detail).toBeGreaterThan(prior);
+      prior=row[step];
+    }
+    expect(row.first,detail).toBeLessThanOrEqual(12);
+    expect(row.house,detail).toBeGreaterThanOrEqual(60);
+    expect(row.house,detail).toBeLessThan(180);
+    expect(row.houseDaysPaid,detail).toBeGreaterThanOrEqual(28);
+    expect(row.campus,detail).toBeGreaterThan(1500);
+    expect(row.campus,detail).toBeLessThan(2550);
+    expect(row.reloads,detail).toBeGreaterThanOrEqual(6);
+    expect(row.debt,detail).toBe(0);
+    expect(row.shortfalls,detail).toBe(0);
+    expect(row.contracts,detail).toBeGreaterThanOrEqual(5);
+    expect(row.chapters,detail).toBe(6);
+    expect(row.deals>0,detail).toBe(row.funded);
+    expect(row.regional,detail).toBeGreaterThanOrEqual(row.first+90);
+    expect(row.national,detail).toBeGreaterThan(row.regional);
+    expect(row.international,detail).toBeGreaterThan(row.national);
+    expect(row.enterprise,detail).toBeGreaterThan(row.building);
+    expect(row.enterprise,detail).toBeLessThan(row.campus);
+    if(sweep){
+      expect(row.licensing,detail).toBeGreaterThan(row.campus);
+      expect(row.ipo,detail).toBeGreaterThan(row.licensing);
+      expect(row.reloads,detail).toBe(7);
+      expect(row.tech,detail).toBe(12);
+    }
+  }
+},sweep ? 900000 : 40000);
+
+// Replay the shortcut from the garage playthrough, including two $25k client
+// jobs before the first payroll. Choose qualified applicants from the real pool.
+function baylight(funded) {
+  const {prompts}=begin(26072,funded,'maker',false,'Baylight Labs');
+  function recruit(role,qualified) {
+    const s=game();
+    for(let i=0;i<80;i++) {
+      const person=generateRandomEmployee(s.employees,role,{founder:s.founder,source:role==='researcher'?'network':'all'});
+      if(qualified(person.skills) && s.hireCandidate(person))return person;
+    }
+    throw Error('No candidate for '+role);
+  }
+  function build(type,name,team,scope) {
+    const t=projectTypes.find(t=>t.id===type);
+    expect(game().unlockedProjectTypes).toContain(type);
+    expect(game().spendMoney(t.baseCost)).toBe(true);
+    game().addProject({id:type,name,type,team,progress:0,maxProgress:Math.round(t.baseTime*scope),
+      quality:t.baseQuality+(scope>1?1:-1),marketAppeal:t.marketAppeal,complexity:t.complexity});
+  }
+  game().decideChapter(0,'independent');
+  build('chatbot-basic','CounterTalk',[founderId],1.4);
+  let researcher;
+  let salesAt26;
+  let voiceDay;
+  for(let day=0;day<=110;day++){
+    prompts();
+    if(day===1){
+      recruit('designer',s=>s.development>=5&&s.creativity>=3&&s.research>=2);
+      game().decideChapter(1,'referrals');
+      researcher=recruit('researcher',s=>s.research===5);
+      game().startResearch('transformer-basics');
+      game().installUpgrade('corner_1','coffee_corner');
+    }
+    if(day===1||day===14){
+      const job=game().contracts.find(c=>c.stream===0&&c.status==='available');
+      expect(job.reward).toBe(25000);
+      expect(game().acceptContract(job.id)).toBe(true);
+    }
+    if(day===12){
+      expect(game().shippedProducts[0]?.name).toBe('CounterTalk');
+      game().respondToReviews(game().shippedProducts[0].id,'patch');
+      game().decideChapter(2,'team');
+    }
+    if(game().researchPoints)game().boostResearch('transformer-basics');
+    if(game().unlockedProjectTypes.includes('voice-ai')&&!game().projects.length&&game().shippedProducts.length===1)
+      build('voice-ai','Baylight Voice',[founderId,researcher.id],.6);
+    if(game().shippedProducts.length===2)voiceDay??=day;
+    if(day===26){
+      expect(game().totalContractsCompleted).toBe(2);
+      salesAt26=game().totalRevenueEver;
+      expect(salesAt26).toBeGreaterThanOrEqual(50000);
+      expect(game().funding.deals.length).toBe(funded?1:0);
+    }
+    // Try signing every day, including after the day-27 payment.
+    game().upgradeOfficeSize();
+    if(game().office.size==='house')return {funded,salesAt26,voiceDay,move:day,paid:game().subscriptionHistory.filter(x=>x>=300).length};
+    game().advanceDay();
+    expect(game().daysPlayed).toBe(day+1);
+    expect(game().debt).toBe(0);
+  }
+  throw Error('Baylight could not leave the garage');
+}
+
+test('the early two-contract route still needs a month of subscription income, even with seed funding',()=>{
+  const rows=[];
+  for(const funded of [false,true]){
+    try{
+      const run=baylight(funded);
+      rows.push(run);
+      expect(run.move).toBeGreaterThanOrEqual(60);
+      expect(run.move).toBeGreaterThanOrEqual(run.voiceDay+28);
+      expect(run.paid).toBeGreaterThanOrEqual(28);
+    }finally{
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  }
+  if(sweep){
+    mkdirSync('output/system-review',{recursive:true});
+    writeFileSync('output/system-review/baylight.json',JSON.stringify(rows,null,2)+'\n');
+  }
+});

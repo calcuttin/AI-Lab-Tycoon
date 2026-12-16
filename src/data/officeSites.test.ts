@@ -1,3 +1,4 @@
+import { moveEstablishedCompany } from '../testing/lease';
 import { expect, it } from "vitest";
 import { getLayoutById } from "./officeLayouts";
 import { officeSites, seatPlan } from "./officeSites";
@@ -7,7 +8,7 @@ it("preserves independent finishes, department assignments and furniture through
   const game=useGameStore.getState;
   game().initializeGame();
   useGameStore.setState({money:3_000_000});
-  for(let i=0;i<5;i++) game().upgradeOfficeSize();
+  for(let i=0;i<5;i++) moveEstablishedCompany();
   expect(officeSites(game().office.size).map(s=>s.id)).toEqual([7,8,9]);
   game().styleOffice({floor:"Slate",accent:"Clay"},7);
   game().styleOffice({floor:"Oak",greenery:true},8);
@@ -15,9 +16,9 @@ it("preserves independent finishes, department assignments and furniture through
   game().assignDepartment("engineer","game_room");
   expect(game().installUpgrade("cafeteria","coffee_corner")).toBe(true);
   expect(game().moveEquipment("cafeteria","game_room")).toBe(true);
-  game().upgradeOfficeSize();
+  moveEstablishedCompany();
   expect(officeSites(game().office.size)).toHaveLength(12);
-  game().upgradeOfficeSize();
+  moveEstablishedCompany();
   expect(game().loadGame()).toBe(true);
   const {office}=game();
   expect(office.size).toBe("campus");

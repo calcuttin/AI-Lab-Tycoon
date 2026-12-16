@@ -1,3 +1,6 @@
+import { deskFrame, deskMouse, dualMount } from "./deskHardware";
+import { workstationScreen } from "./workstationScreens";
+import { createOfficeMaterials } from "./officeMaterials";
 import {employeeSurface} from "./employeeSurface";
 import { taskChair, display, keyboard, foliage } from "./furnitureGeometry";
 import { releaseSurfaces, textured } from "./surfaceMaps";
@@ -40,6 +43,48 @@ export class OfficeObjects {
     ctx.restore();
   }
 
+  private readonly scans=createOfficeMaterials(()=>this.onTextureReady?.());
+  private readonly furnitureLoads:Promise<void>[]=[];
+  garageFinish(surface:THREE.MeshStandardMaterial,width:number,depth:number){
+    this.furnitureLoads.push(this.scans.detail(surface,"garage_floor",width/4,depth/4));
+  }
+  upholstery(color:string,u:number,v:number){
+    return this.sharedMaterial(["upholstery",color,u,v].join("/"),()=>{
+      const cloth=textured(this,"linen",color,u*1.7,v*1.7);
+      this.furnitureLoads.push(this.scans.detail(cloth,"fabric_pattern_07",u,v));
+      return cloth;
+    });
+  }
+  worktopMaterial(color:string){
+    return this.sharedMaterial("worktop/"+color,()=>{
+      const m=textured(this,"oak",color);
+      this.furnitureLoads.push(this.scans.worktop(m));
+      return m;
+    });
+  }
+  finishWorktop(top:THREE.Mesh,color:string,width:number,depth:number){
+    top.material=this.worktopMaterial(color);
+    top.userData.paintable=top.userData.part!=="keep";
+    // World-scale grain wraps across the rolled lip. Default box UVs
+    // squeeze an entire board into the front edge of the desktop.
+    const source=top.geometry;
+    top.geometry=this.geometry("grain/"+source.uuid,()=>{
+      const geo=source.clone();
+      geo.computeBoundingBox();
+      const surface=geo.boundingBox!.max.y;
+      const {position:p,normal:n,uv}=geo.attributes;
+      for(let i=0;i<p.count;i++){
+        const x=p.getX(i),z=p.getZ(i),drop=surface-p.getY(i);
+        const u=Math.sign(x)*(Math.abs(x)+Math.abs(n.getX(i))*drop);
+        const v=Math.sign(z)*(Math.abs(z)+Math.abs(n.getZ(i))*drop);
+        uv.setXY(i,.5+u*.57+width*.11,.5-v*.57+depth*.13);
+      }
+      return geo;
+    });
+  }
+  whenFurnitureReady(){
+    return Promise.all(this.furnitureLoads);
+  }
   private materials = new Map<string, THREE.MeshStandardMaterial>();
   private geometries = new Map<string, THREE.BufferGeometry>();
   private lamps = new Map<string, THREE.MeshBasicMaterial>();
@@ -84,8 +129,17 @@ export class OfficeObjects {
     mesh.userData.part="keep";
     mesh.userData.unbatched=true;
   }
-  staffMaterial() {
-    return this.sharedMaterial("employee-fabric",employeeSurface);
+  private readonly skinLoads = new Map<number, Promise<void>>();
+  staffMaterial(index:number) {
+    const page=Math.floor(index/25);
+    return this.sharedMaterial("employee-fabric-"+page,()=>{
+      const {material,ready}=employeeSurface(page,()=>this.onTextureReady?.());
+      this.skinLoads.set(page,ready);
+      return material;
+    });
+  }
+  whenSkinsReady(){
+    return Promise.all(this.skinLoads.values());
   }
 
   glow(color: string) {
@@ -265,124 +319,65 @@ export class OfficeObjects {
       z,
     );
   }
-  monitor(
-    parent: THREE.Group,
-    x: number,
-    y: number,
-    z: number,
-    index: number,
-  ) {
-    display(this,parent,x,y,z);
-    // Reuse the four code patterns across the floor.
-    const key = "monitor/" + (index % 4);
-    if (!this.materials.has(key)) {
-      const map = this.texture(768, 448, (ctx) => {
-        const variant=index%4;
-        ctx.fillStyle = "#182027";
-        ctx.fillRect(0,0,768,448);
-        ctx.fillStyle = "#282f38";
-        ctx.fillRect(0,0,768,27);ctx.fillRect(0,0,142,448);
-        ctx.fillStyle="#20242a";ctx.fillRect(0,0,27,448);
-        ctx.fillStyle="#357e83";ctx.fillRect(0,434,768,14);
-        ctx.font="12px monospace";
-        const files=["src","  app.tsx","  api.ts","  team.ts","  studio.ts","  assets","tests","README.md"];
-        files.forEach((file,i)=>{
-          ctx.fillStyle=i===variant+1?"#f6c990":"#9cacbd";
-          ctx.fillText(file,36,41+i*20);
-        });
-        ctx.fillStyle="#dfe7ea";ctx.fillText(files[variant+1],154,18);
-        const lines=["export function Office({ team, floor }) {","  const [active, setActive] = useState(0);",
-          "  const staff = team.filter(person =>", "    person.floor === floor.id", "  );","",
-          "  return (","    <Studio key={floor.id}>","      {staff.map(person => (",
-          "        <Seat key={person.id}","          employee={person}","          onSelect={setActive} />",
-          "      ))}","    </Studio>","  );","}","","// Sync the current workspace",
-          "const floor = await loadOffice();","render(floor);"];
-        ctx.font="14px monospace";
-        for(let j=0;j<22;j++){
-          const row=lines[(j+variant*4)%lines.length],y=49+j*18;
-          ctx.fillStyle="#738491";ctx.fillText(String(j+1+variant*19),155,y);
-          let left=190;
-          for(const token of row.split(/(\W+)/)){
-            ctx.fillStyle=/^(const|function|export|return|await)$/.test(token)?"#df9fbc":
-              /^[A-Z]/.test(token)?"#f1c185":/^[a-z]/.test(token)?"#80c6bd":"#adb9ce";
-            ctx.fillText(token,left,y);left+=ctx.measureText(token).width;
-          }
-          ctx.fillRect(680,y-9,row.length*1.37,2);
-        }
-      });
-      const material = new THREE.MeshStandardMaterial({
-        map,
-        emissiveMap: map,
-        emissive: "#a3d8d2",
-        emissiveIntensity: 0.55,
-        roughness: 0.25,
-      });
-      this.materials.set(key, material);
-      this.animatedScreens.push(material);
-    }
-    this.mesh(
-      parent,
-      new THREE.PlaneGeometry(0.78, 0.45),
-      this.materials.get(key)!,
-      x,
-      y + 0.51,
-      z + 0.035,
-    );
+  monitor(parent:THREE.Group,x:number,y:number,z:number,index:number,arm=false) {
+    display(this,parent,x,y,z,arm);
+    const panel=this.mesh(parent,this.geometry("monitor-panel",()=>new THREE.PlaneGeometry(.78,.45)),
+      workstationScreen(this,index%4),x,y+.51,z+.035);
+    panel.name="Monitor glass";
+    panel.castShadow=false;
+    panel.userData.part="keep";
   }
   chair(parent: THREE.Object3D, x: number, z: number, color = "#4c6062") {
     return taskChair(this,parent,x,z,color);
   }
   mug(parent: THREE.Object3D, x: number, y: number, z: number) {
-    this.cylinder(parent, x, y + 0.08, z, 0.064, 0.055, 0.15, "#ece6d8");
-    this.cylinder(parent, x, y + 0.156, z, 0.052, 0.052, 0.006, "#403125");
-    this.mesh(
-      parent,
-      this.geometry("mug-handle",()=>new THREE.TorusGeometry(0.04, 0.011, 8, 22)),
-      this.material("#ece6d8"),
-      x + 0.072,
-      y + 0.09,
-      z,
-    );
-    const lip=this.mesh(parent,this.geometry("mug-rim",()=>new THREE.TorusGeometry(.059,.005,6,28)),this.material("#ece6d8"),x,y+.155,z);
-    lip.rotation.x=Math.PI/2;
+    // Preserve the foot, grip and lip used by the coffee pickup animation.
+    const cup=this.geometry("ceramic",()=>{
+      const section=[[0,5],[44,5],[48,7],[51,11],[54,23],[60,121],[61,151],
+        [60,157],[58,159],[56,158],[55,156],[55,146],[54,113],[48,29],[44,18],[0,18]];
+      return new THREE.LatheGeometry(section.map(([r,h])=>new THREE.Vector2(r/1000,h/1000)),32);
+    });
+    const glaze=this.material("#eee4d3",.28);
+    const vessel=this.mesh(parent,cup,glaze,x,y,z);
+    vessel.userData.part="keep";
+    const handle=this.geometry("mug-handle",()=>{
+      const path=[[.052,.122],[.089,.128],[.108,.111],[.109,.088],[.094,.065],[.051,.049]];
+      return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path.map(([a,b])=>new THREE.Vector3(a,b,0))),22,.0095,8);
+    });
+    this.mesh(parent,handle,glaze,x,y,z).userData.part="keep";
+    const coffee=this.geometry("coffee-surface",()=>new THREE.LatheGeometry([
+      new THREE.Vector2(0,.14),new THREE.Vector2(.05,.14),new THREE.Vector2(.055,.143)
+    ].reverse(),32));
+    this.mesh(parent,coffee,this.material("#371e11",.17),x,y,z).userData.part="keep";
   }
-  desk(
-    parent: THREE.Object3D,
-    x: number,
-    z: number,
-    index: number,
-    upgraded = false,
-    standing = false,
-  ) {
-    const group = this.group(parent, x, z);
-    const h = standing ? 1.12 : 0.82;
-    if (!standing) for (const a of [-0.72, 0.72])
-      for (const b of [-0.31, 0.31])
-        this.box(group, a, h / 2, b, 0.045, h, 0.045, "#4b4b47", 0.4, 0.4);
-    furnishing(this,group).box(0,h,0,1.65,.075,.84,upgraded?"#ba8d58":"#bb9466","body","wood").name="Desktop";
-    this.monitor(group, upgraded ? -0.416 : 0, h + 0.04, -0.18, index);
-    if (upgraded) {
-      const second = this.group(group, 0.419, -0.13, -0.2);
-      this.monitor(second, 0, h + 0.04, 0, index + 2);
-    }
-    keyboard(this,group,h);
-    const {soft,box}=furnishing(this,group);
-    soft([.48,h+.043,.236],[.247,.008,.227],"#374241",.004,"keep","woven");
-    soft([.48,h+.068,.22],[.074,.042,.121],"#22282a",.02);
-    for(const s of [-1,1])soft([.48+s*.018,h+.085,.199],[.034,.013,.066],"#3a3d3d",.006).rotation.x=-.128;
-    this.cylinder(group,.48,h+.092,.203,.012,.012,.01,"#81827c").rotation.z=Math.PI/2;
-    box(0,h-.03,.419,1.606,.007,.003,"#704728");
-    this.mug(group, -0.65, h + 0.04, 0.069);
-    // The PC rides in a bracket under the worktop, including standing desks.
-    this.box(group, -.51, h-.54, -.17, .265, .04, .45, "#4b4b47", .4, .4);
-    this.box(group, -.635, h-.285, -.17, .025, .505, .33, "#4b4b47", .4, .4);
-    soft([-.51,h-.28,-.17],[.21,.48,.42],"#343d40",.014);
-    for(let j=0;j<8;j++)box(-.51,h-.264-j*.028,.042,.161,.008,.006,"#191f24");
-    this.cylinder(group,-.449,h-.081,.043,.014,.014,.008,"#949999").rotation.x=Math.PI/2;
-    this.box(group, -.51, h-.13, .045, .12, .02, .007, "#7db9a5");
-    const chair = standing ? undefined : this.chair(group, 0, 0.87, index % 2 ? "#62664f" : "#536b69");
-    if (chair) chair.userData.moving = true;
-    return { group, standing, chair };
+  desk(parent:THREE.Object3D,x:number,z:number,index:number,dual=false,standing=false) {
+    const group=this.group(parent,x,z);
+    const y=standing ? 1.16 : .86;
+    const wood=dual ? "#bc9065" : "#c09569";
+    const top=furnishing(this,group).soft([0,y-.035,0],[1.65,.07,.84],wood,.009,"body");
+    this.finishWorktop(top,wood,1.65,.84);
+    top.name="Desktop";
+    deskFrame(this,group,y,standing);
+    if(dual){
+      dualMount(this,group,y);
+      for(const s of [-1,1]){
+        const panel=this.group(group,s*.405,-.18,-s*.19);
+        panel.name=s===1?"Right display":"Left display";
+        this.monitor(panel,0,y,0,index+(s>0?2:0),true);
+      }
+    }else this.monitor(group,0,y,-.18,index);
+    keyboard(this,group,y-.04);
+    deskMouse(this,group,y);
+    const coaster=this.cylinder(group,-.65,y+.003,.069,.086,.085,.006,"#83553a");
+    coaster.userData.part="keep";
+    this.mug(group,-.65,y+.001,.069);
+    const chair=standing ? undefined : this.chair(group,0,.87,index%2?"#50534a":"#42484a");
+    if(chair)chair.userData.moving=true;
+    group.traverse(node=>{
+      if(node instanceof THREE.Mesh && node.material.map && !node.material.transparent)
+        node.userData.deskSurface=true;
+    });
+    return {group,standing,chair};
   }
   plant(parent: THREE.Object3D, x: number, z: number, size = 1) {
     const group = this.group(parent, x, z);
@@ -467,12 +462,17 @@ export class OfficeObjects {
       for (const b of [-0.32, 0.32])
         this.cylinder(group, a, 0.12, b, 0.04, 0.03, 0.22, "#564335");
     const {soft,wire}=furnishing(this,group);
-    soft([0,.37,0],[2.1,.36,.85],color,.071,"body","woven");
+    const cushion=(at:THREE.Vector3Tuple,size:THREE.Vector3Tuple,shade:string,r:number,part="body")=>{
+      const m=soft(at,size,shade,r,part);
+      m.material=this.upholstery(shade,Math.max(size[0],size[2])*2.6,Math.max(size[1],size[2])*2.6);
+      return m;
+    };
+    cushion([0,.37,0],[2.1,.36,.85],color,.071);
     for(const side of [-1,1]){
-      soft([side*.495,.793,-.358],[.984,.705,.214],color,.076,"body","woven").rotation.x=-.081;
-      soft([side,.634,0],[.198,.46,.87],color,.071,"body","woven");
+      cushion([side*.495,.793,-.358],[.984,.705,.214],color,.076).rotation.x=-.081;
+      cushion([side,.634,0],[.198,.46,.87],color,.071);
       const cx=side*.45;
-      soft([cx,.581,.061],[.882,.168,.669],"#c28a5c",.072,"detail","woven");
+      cushion([cx,.581,.061],[.882,.168,.669],"#b88866",.072,"detail");
       // Rolled piping follows the seat corners and tilted back cushion.
       wire([[cx-.44,.603,.19],[cx-.427,.603,.352],[cx-.359,.603,.394],
         [cx,.603,.396],[cx+.359,.603,.394],[cx+.427,.603,.352],[cx+.44,.603,.19]],.006,"#935632");
@@ -488,15 +488,18 @@ export class OfficeObjects {
   }
   meeting(parent: THREE.Object3D, x: number, z: number, surface = "#b29b79") {
     const group = this.group(parent, x, z);
-    furnishing(this,group).soft([0,.8,0],[1.8,.08,1.1],surface,.022,"body","wood");
+    const kit=furnishing(this,group);
+    const top=kit.soft([0,.8,0],[1.8,.08,1.1],surface,.022,"body");
+    this.finishWorktop(top,surface,1.8,1.1);
     for (const a of [-0.6, 0.6])
       this.box(group, a, 0.4, 0, 0.075, 0.8, 0.6, "#535d56");
     this.chair(group, -0.5, 0.9);
     this.chair(group, 0.5, 0.9);
     const c = this.chair(group, 0, -0.9);
     c.rotation.y = Math.PI;
-    this.box(group, 0, 0.85, 0.1, 0.42, 0.02, 0.3, "#e1ded1");
-    this.mug(group, 0.6, 0.85, 0.15);
+    kit.book(.066,.84,.159,.31,"#5b4640");
+    kit.potted(-.664,.84,-.312,.93);
+    this.mug(group,.6,.835,.15);
     return group;
   }
   storage(parent: THREE.Object3D, x: number, z: number) {
@@ -532,7 +535,8 @@ export class OfficeObjects {
   }
   dispose(root: THREE.Object3D) {
     const geometries = new Set<THREE.BufferGeometry>();
-    const materials = new Set<THREE.Material>();
+    // Include cached skin sheets even when the last employee has left the room.
+    const materials = new Set<THREE.Material>(this.materials.values());
     const textures = new Set<THREE.Texture>();
     root.traverse((object) => {
       if (object instanceof THREE.InstancedMesh) object.dispose();
@@ -553,6 +557,9 @@ export class OfficeObjects {
     textures.forEach((t) => t.dispose());
     this.onTextureReady=undefined;
     releaseSurfaces(this);
+    this.scans.dispose();
+    this.furnitureLoads.length=0;
+    this.skinLoads.clear();
     this.materials.clear();
     this.geometries.clear();
   }

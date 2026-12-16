@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { gameEvents } from "../data/events";
+import { useShallow } from "zustand/react/shallow";
+import { gameEvents, openToAcquisition } from "../data/events";
 import { useGameStore } from "../store/gameStore";
 import { labShare, nextRival, profileFor, rivalRecord } from "../store/valley";
-import { founderLegacy, nextRound, ownership, partners, roundNames } from "../store/investors";
-import { Button, PageHeader } from "./ui/Primitives";
+import { exitTerms, founderLegacy, incubatorOwnership, nextRound, ownership, partners, roundNames, roundNeeds } from "../store/investors";
+import { Button, Modal, PageHeader } from "./ui/Primitives";
 import { OfferNotice, RivalChallenge } from "./ValleyNews";
 import EmployeePortrait from "./EmployeePortrait";
 import type { View } from "./GameScreen";
@@ -34,30 +35,127 @@ function DecisionLog() {
 
 function FundingDesk() {
   const stage = useGameStore(s => s.fundingRound);
-  const { deals, nextDay, offer } = useGameStore(s => s.funding);
+  const { deals, nextDay, offer, roadshowEnds, suspended, heldOffer } = useGameStore(s => s.funding);
+  const resolve = useGameStore(s => s.resolveOffer);
+  const employees = useGameStore(s => s.employees);
+  const products = useGameStore(s => s.shippedProducts);
   const revenue = useGameStore(s => s.totalRevenueEver);
   const day = useGameStore(s => s.daysPlayed);
   const launches = useGameStore(s => s.totalProjectsCompleted);
   const next = nextRound(stage);
   const stake = ownership(deals);
+  const incubator = incubatorOwnership(deals);
+  const needs = next && roundNeeds(next, { employees, shippedProducts: products, totalProjectsCompleted: launches });
   return (
     <section className="valley-card funding-desk">
       <span className="eyebrow">CAP TABLE · {roundNames[stage].toUpperCase()}</span>
       <h2>{stake.toFixed(1)}% founder stake</h2>
       <div className="cap-track"><div style={{width: stake + "%"}} /></div>
-      <p>You started with 90%. Each $10,000 of lifetime revenue attributable to your stake adds one Legacy point at prestige.</p>
-      <strong>Founder bonus today · +{founderLegacy(revenue, deals)} Legacy</strong>
+      {stage === "acquired" ? <p>OmniCorp owns the studio. You manage its people and products.</p> : (
+        <>
+          <small>Incubator {incubator.toFixed(1)}% · Other shareholders {Math.max(0, 100 - stake - incubator).toFixed(1)}%</small>
+          <p>At prestige, earn one Legacy point per $10,000 of lifetime revenue attributable to your stake.</p>
+          <strong>Founder bonus today · +{founderLegacy(revenue, deals).toLocaleString()} Legacy</strong>
+        </>
+      )}
+      {!!deals.length && <p>Ownership changes at signing</p>}
       {deals.map(deal => (
         <div className="round-row" key={deal.round}>
-          <span>{roundNames[deal.round]} · {partners[deal.investor].firm}</span>
-          <strong>${deal.cash.toLocaleString()} for {deal.equity}%</strong>
+          <span>{roundNames[deal.round]} · {typeof deal.investor === "string" ? deal.investor : partners[deal.investor].firm}</span>
+          <strong>{deal.cash ? `$${deal.cash.toLocaleString()} for ` : ""}{deal.equity}%</strong>
         </div>
       ))}
-      {offer ? <OfferNotice /> : next ? (
-        <p className="round-next">{roundNames[next.round]} · {launches < next.products
-          ? `Ship ${next.products - launches} more product${next.products - launches === 1 ? "" : "s"} to attract an offer.`
-          : `Expect a call in ${Math.max(1, nextDay - day)} game day${nextDay - day > 1 ? "s" : ""}.`}</p>
+      {roadshowEnds ? <p>Private rounds on hold during the IPO roadshow.</p> : next ? (
+        <>
+          {offer && <OfferNotice />}
+          {!offer && <p className="round-next">{roundNames[next.round]} · {suspended
+            ? heldOffer ? "Your terms are on hold." : "Investment offers are paused."
+            : needs?.length ? `To qualify, ${needs.join(" · ")}.`
+            : `Expect a call in ${Math.max(1, nextDay - day)} game day${nextDay - day > 1 ? "s" : ""}.`}</p>}
+          <div className="round-row">
+            <small>{suspended ? "Your team can keep growing independently." : "Prefer to grow without investor calls?"}</small>
+            <Button onClick={() => resolve(suspended ? "resume" : "suspend")}>
+              {suspended ? "Resume offers" : "Pause offers"}
+            </Button>
+          </div>
+        </>
       ) : <p>All private rounds complete.</p>}
+    </section>
+  );
+}
+
+const acquisition = gameEvents.find(event => event.id === "acquisition-offer")!;
+
+function ExitDesk() {
+  const company = useGameStore(useShallow(s => ({
+    funding: s.funding, fundingRound: s.fundingRound, totalRevenueEver: s.totalRevenueEver,
+    shippedProducts: s.shippedProducts, employees: s.employees, office: s.office, daysPlayed: s.daysPlayed, debt: s.debt,
+  })));
+  const canSell = useGameStore(openToAcquisition);
+  const [confirm, setConfirm] = useState(false);
+  const { exit, roadshowEnds, counterBidDay } = company.funding;
+  const terms = exitTerms(company);
+  const close = () => setConfirm(false);
+  const action = roadshowEnds ? "List shares" : "Start roadshow";
+
+  if (exit) {
+    const sold = exit.kind === "acquired";
+    return (
+      <section className="valley-card funding-desk">
+        <span className="eyebrow">DAY {exit.day + 1} · {sold ? "ACQUISITION" : "OPENING BELL"}</span>
+        <h2>{sold ? "OmniCorp acquired the studio" : "Your company went public"}</h2>
+        <p>{sold ? "Sale price" : "Opening valuation"} · ${exit.value.toLocaleString()}</p>
+        {exit.debtPaid > 0 && <p>Debt cleared · ${exit.debtPaid.toLocaleString()}</p>}
+        <strong>{sold ? "Your proceeds" : "Your shares at listing"} · ${exit.founderValue.toLocaleString()} · +{exit.bonus.toLocaleString()} Legacy</strong>
+        <p>Keep running the team, or start New Game+ from Milestones.</p>
+      </section>
+    );
+  }
+  if (!terms.isPrivate) return null;
+  return (
+    <section className="valley-card funding-desk">
+      <span className="eyebrow">THE NEXT CHAPTER</span>
+      <h2>{roadshowEnds ? "IPO roadshow" : "Go public"}</h2>
+      <p>Any private company can list, including a bootstrapped one. Your price follows subscription sales. Allow {terms.tourLength} days for the roadshow.</p>
+      <strong>${terms.recurring.toLocaleString()}/day in base sales · ${terms.value.toLocaleString()} estimated value</strong>
+      {terms.needs.length > 0 && <p>Still needed · {terms.needs.join(" · ")}</p>}
+      {roadshowEnds && (
+        <div className="round-row">
+          <strong>{terms.remaining ? `${terms.remaining} days left` : "Tour complete"}</strong>
+          <Button variant="ghost" onClick={() => useGameStore.getState().cancelRoadshow()}>Cancel listing</Button>
+        </div>
+      )}
+      {terms.canList && <Button className="offer-notice" variant="primary" onClick={() => setConfirm(true)}>{action}</Button>}
+      {!roadshowEnds && (
+        <>
+          <div className="round-row"><h2>Sell to OmniCorp</h2></div>
+          {canSell ? <>
+            <p>${terms.bid.toLocaleString()} bid · ${terms.proceeds.toLocaleString()} to you after debt and dilution.</p>
+            <Button onClick={() => useGameStore.getState().triggerEvent(acquisition)}>Review acquisition</Button>
+          </> : <p>{counterBidDay && counterBidDay > company.daysPlayed
+            ? `Updated bid in ${counterBidDay - company.daysPlayed} days.`
+            : "Own the tower or campus and earn $8M in lifetime sales and contracts."}</p>}
+        </>
+      )}
+      {confirm && (
+        <Modal title={action} onClose={close}>
+          <div className="modal-body term-sheet">
+            <p>{roadshowEnds
+              ? "This closes private rounds and acquisition offers. You keep running the company and earn 100 Legacy."
+              : `Spend ${terms.tourLength} game days pitching investors. The tour withdraws pending offers. Sales can move the price, and you must still qualify on listing day.`}</p>
+            <div className="terms">
+              <div><small>New capital</small><strong>${terms.cash.toLocaleString()}</strong></div>
+              <div><small>Public float</small><strong>{terms.equity}%</strong></div>
+              <div><small>Your stake</small><strong>{terms.retained.toFixed(1)}%</strong></div>
+            </div>
+            <div className="modal-actions">
+              <Button onClick={close}>Keep private</Button>
+              <Button variant="primary" disabled={!terms.canList}
+                onClick={() => { useGameStore.getState().takeCompanyPublic(); close(); }}>Confirm {roadshowEnds ? "listing" : "roadshow"}</Button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </section>
   );
 }
@@ -122,6 +220,7 @@ export default function MarketView({ navigate }: {navigate: (view: View) => void
         <aside>
           <RivalChallenge />
           <FundingDesk />
+          <ExitDesk />
         </aside>
       </div>
       <DecisionLog />

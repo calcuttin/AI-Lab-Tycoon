@@ -1,132 +1,108 @@
+import { useState } from 'react';
 import { useGameStore } from '../store/gameStore';
-import type { Contract } from '../data/contracts';
+import { contractStaffing, type Contract } from '../data/contracts';
+import { Badge, Button, PageHeader } from './ui/Primitives';
 
-export default function ContractsPanel() {
-  const employees = useGameStore((state) => state.employees).filter(e => !e.career?.leaveUntil);
-  const contracts = useGameStore((state) => state.contracts);
-  const acceptContract = useGameStore((state) => state.acceptContract);
-  const activeContract = contracts.find((contract) => contract.status === 'active') ?? null;
+function days(count: number) {
+  return `${count} ${count === 1 ? 'day' : 'days'}`;
+}
 
-  const canAcceptContract = (contract: Contract) => {
-    const totalDev = employees.reduce((sum, e) => sum + e.skills.development, 0);
-    const totalRes = employees.reduce((sum, e) => sum + e.skills.research, 0);
-    const totalCre = employees.reduce((sum, e) => sum + e.skills.creativity, 0);
-    
-    return (
-      totalDev >= contract.requiredSkills.development &&
-      totalRes >= contract.requiredSkills.research &&
-      totalCre >= contract.requiredSkills.creativity
-    );
-  };
+function Brief({ contract, busy }: { contract: Contract; busy: boolean }) {
+  const [confirm, setConfirm] = useState(false);
+  const employees = useGameStore(s => s.employees);
+  const projects = useGameStore(s => s.projects);
+  const researchNodes = useGameStore(s => s.researchNodes);
+  const founder = useGameStore(s => s.founder);
+  const day = useGameStore(s => s.daysPlayed);
+  const active = contract.status === 'active';
+  const { requiredSkills: skills, reward, deadline, workRequired, progress, acceptedOnDay } = contract;
+  const { days: estimate, gaps, assigned } = contractStaffing(contract, { employees, projects, researchNodes, founder });
+  const remaining = deadline - (day - (acceptedOnDay ?? day));
+  const atRisk = estimate > remaining;
+  const ready = !busy && !atRisk;
+  const status = active ? atRisk ? 'At risk' : 'In progress' : contract.stream === 3 ? 'Freelance' : 'Team brief';
+  return (
+    <article className="valley-card lab-study" aria-label={contract.title}>
+      <div className="flex justify-between items-center gap-2 flex-wrap">
+        <Badge tone={active && atRisk ? 'amber' : active || ready ? 'green' : 'neutral'}>{status}</Badge>
+        <strong>${reward.toLocaleString()}</strong>
+      </div>
+      <span className="eyebrow">{contract.client}</span>
+      <h2>{contract.title}</h2>
+      <p>{contract.description}</p>
+      <p>{contract.stream === 3 ? 'A founder or one employee can take this job.' :
+        `Staff skills · Dev ${skills.development} · Research ${skills.research} · Creativity ${skills.creativity}`}</p>
+      <footer>
+        {active && <>
+          <progress aria-label="Work delivered" max={workRequired} value={progress} />
+          <p>{Math.floor(progress * 100 / workRequired)}% delivered · {days(remaining)} left</p>
+        </>}
+        {!active && <p>Due in {days(deadline)} after signing.</p>}
+        {gaps.length > 0 ? <p>{contract.stream === 3 ? 'Waiting for someone to be available.' :
+          `You need ${gaps.join(' and ')} more from staff on duty.`}</p> :
+          <>
+            <p><strong>{days(estimate)}</strong> at the current pace · {assigned.slice(0, 3).map(e => e.name).join(', ')}{assigned.length > 3 && ` and ${assigned.length - 3} more`}</p>
+            {atRisk && <p>Free up a teammate to finish on time.</p>}
+          </>}
+        {active ? atRisk && (
+          <div className="flex flex-wrap gap-2">
+            {confirm ? <>
+              <Button variant="danger" onClick={() => useGameStore.getState().withdrawContract(contract.id)}>Withdraw without payment</Button>
+              <Button onClick={() => setConfirm(false)}>Keep job</Button>
+            </> : <Button onClick={() => setConfirm(true)}>Withdraw from job</Button>}
+          </div>
+        ) : (
+          <Button icon="contract" variant={ready ? 'primary' : 'secondary'} disabled={!ready}
+            onClick={() => useGameStore.getState().acceptContract(contract.id)}>
+            {busy ? 'Finish current job first' : atRisk ? 'Needs staff' : 'Accept contract'}
+          </Button>
+        )}
+      </footer>
+    </article>
+  );
+}
 
-  const handleAcceptContract = (contractId: string) => {
-    acceptContract(contractId);
-  };
+export default function ContractsPanel({ onFounder }: { onFounder?: () => void }) {
+  const unstaffed = useGameStore(s => !s.founder && !s.employees.length);
+  const contracts = useGameStore(s => s.contracts);
+  const completed = useGameStore(s => s.totalContractsCompleted);
+  const paused = useGameStore(s => s.isPaused);
+  const active = contracts.find(c => c.status === 'active');
+  const offered = contracts.filter(c => c.status === 'available');
+  const recent = contracts.filter(c => c.status === 'completed' || c.status === 'failed').reverse();
 
   return (
-    <div className="space-y-4" style={{ fontFamily: 'var(--font-pixel)' }}>
-      <h2 className="text-sm font-bold tracking-wide" style={{ color: '#b7d98e', textShadow: 'none' }}>
-        📋 CONTRACTS
-      </h2>
-
-      {/* Active contract */}
-      {activeContract && (
-        <div
-          className="p-5 rounded-lg mb-4"
-          style={{
-            background: '#202523',
-            border: '1px solid #d9b778',
-            boxShadow: 'none',
-          }}
-        >
-          <div className="flex justify-between items-start mb-3">
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 'bold', color: '#fff', marginBottom: 4 }}>
-                ACTIVE: {activeContract.title}
-              </div>
-              <div style={{ fontSize: 11, color: '#a7b39d' }}>{activeContract.description}</div>
-            </div>
-            <div style={{ fontSize: 12, fontWeight: 'bold', color: '#a5c992' }}>
-              ${activeContract.reward.toLocaleString()}
-            </div>
+    <>
+      <PageHeader eyebrow="Client work" title="Contracts"
+        description="Sign one job at a time. Free teammates take the lead. If they split time with other work, delivery slows down. New briefs arrive after each job."
+        action={paused && active && <Button icon="play" variant="primary" onClick={() => useGameStore.getState().togglePause()}>Play simulation</Button>} />
+      <div className="summary-strip">
+        <span><strong>{completed}</strong> delivered</span>
+        <span><strong>{offered.length}</strong> available</span>
+        {completed < 16 && <span>Larger contracts after <strong>{completed < 3 ? 3 : completed < 8 ? 8 : 16}</strong> deliveries</span>}
+      </div>
+      {unstaffed && (
+        <div className="next-move">
+          <div>
+            <span className="eyebrow">No staff yet</span>
+            <h2>Create a founder for free in Founder story to take freelance work.</h2>
           </div>
-          <div
-            className="w-full py-3 rounded-lg"
-            style={{
-              background: '#171b1a',
-              border: '1px solid #46523d',
-              boxShadow: 'none',
-              fontSize: 12,
-              fontWeight: 'bold',
-              color: '#d9b778',
-              textAlign: 'center',
-            }}
-          >
-            WORK IN PROGRESS: {activeContract.progress} / {activeContract.workRequired} DAYS
-          </div>
+          {onFounder && <Button variant="primary" icon="team" onClick={onFounder}>Create founder</Button>}
         </div>
       )}
-
-      {/* Available contracts */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {contracts
-          .filter(c => c.status === 'available')
-          .map((contract) => {
-            const canAccept = canAcceptContract(contract) && !activeContract;
-            return (
-              <div
-                key={contract.id}
-                className="p-4 rounded-lg transition-all "
-                style={{
-                  background: '#202523',
-                  border: `1px solid ${canAccept ? '#b7d98e' : '#46523d'}`,
-                  boxShadow: 'none',
-                  opacity: canAccept ? 1 : 0.7,
-                }}
-              >
-                <div className="flex justify-between items-start mb-3">
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 'bold', color: '#fff', marginBottom: 2 }}>
-                      {contract.title}
-                    </div>
-                    <div style={{ fontSize: 10, color: '#a7b39d', marginBottom: 4 }}>
-                      Client: {contract.client}
-                    </div>
-                    <div style={{ fontSize: 11, color: '#a7b39d' }}>{contract.description}</div>
-                  </div>
-                  <div style={{ fontSize: 14, fontWeight: 'bold', color: '#a5c992' }}>
-                    ${contract.reward.toLocaleString()}
-                  </div>
-                </div>
-                
-                <div className="mb-3" style={{ fontSize: 10, color: '#a7b39d' }}>
-                  <div>Required: Dev {contract.requiredSkills.development} | 
-                    Res {contract.requiredSkills.research} | 
-                    Cre {contract.requiredSkills.creativity}</div>
-                  <div>Deadline: {contract.deadline} days</div>
-                </div>
-
-                <button
-                  onClick={() => handleAcceptContract(contract.id)}
-                  disabled={!canAccept}
-                  className="w-full py-2 rounded-lg transition-all "
-                  style={{
-                    background: canAccept
-                      ? '#b7d98e'
-                      : '#333d32',
-                    border: `1px solid ${canAccept ? '#536b3e' : '#46523d'}`,
-                    boxShadow: 'none',
-                    fontSize: 11,
-                    fontWeight: 'bold',
-                    color: canAccept ? '#fff' : '#8b9980',
-                  }}
-                >
-                  {canAccept ? 'ACCEPT CONTRACT' : 'INSUFFICIENT SKILLS'}
-                </button>
-              </div>
-            );
-          })}
+      {active && <Brief key={active.id} contract={active} busy />}
+      <div className="lab-grid">
+        {offered.map(contract => <Brief key={contract.id} contract={contract} busy={!!active} />)}
       </div>
-    </div>
+      {recent.length > 0 && (
+        <section className="valley-card mt-4">
+          <h2>Recent work</h2>
+          {recent.map(c => <p className="flex flex-wrap justify-between gap-2" key={c.id}>
+            <span>{c.client}{c.closedOnDay !== undefined && ` · Day ${c.closedOnDay}`}</span>
+            <span>{c.status === 'completed' ? `Paid $${c.reward.toLocaleString()}` : 'Closed without payment'}</span>
+          </p>)}
+        </section>
+      )}
+    </>
   );
 }

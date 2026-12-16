@@ -1,4 +1,5 @@
 import { contributors, founderId } from "../data/contributors";
+import { labSchedule, staffedProjects } from "./labSchedule";
 import { officeSites } from "../data/officeSites";
 import { livePlans } from "../data/walkGrid";
 import { identitySeed } from "../data/employeeIdentity";
@@ -328,9 +329,10 @@ export function officeMoments(state: Roster): Moment[] {
 
 export function scheduleOffice(roster: Employee[],
   office:{size:OfficeSizeId;installedUpgrades:InstalledUpgrade[];floorPlans?:FloorPlans},
-  plans:FloorPlans,daysPlayed:number, projects:Project[]=[], mission?:string):Moment[] {
+  plans:FloorPlans,daysPlayed:number, assigned:Project[]=[], mission?:string):Moment[] {
   const employees = roster.filter(e => !e.career?.leaveUntil);
   if (!employees.length) return [];
+  const projects = staffedProjects(assigned, employees);
   const round = Math.floor(daysPlayed / interval);
   if (employees.length === 1 && employees[0].id === founderId && (!round || round % 3 !== 2)) {
     return [deskMoment(employees[0], projects, mission)];
@@ -474,8 +476,12 @@ export function onboard(person: Employee, day: number): Employee {
     (["engineer", "intern"].includes(person.role) ? "an " : "a ") + person.role + ".") };
 }
 
-export function developTeam(state: Roster & Pick<GameState, "policy">, staff: Employee[], completed: Project[]): Employee[] {
+type Workday = Roster & Pick<GameState, "policy"> & Partial<Pick<GameState, "researchNodes" | "contracts">>;
+
+export function developTeam(state: Workday, staff: Employee[], completed: Project[]): Employee[] {
   const moments = officeMoments(state);
+  const schedule = labSchedule({ ...state, researchNodes: state.researchNodes ?? [] });
+  const studying = new Set([...schedule.assignments.values()].map(a => a.person.id));
   const day = state.daysPlayed + 1;
   const cast = new Map(moments.flatMap(m => m.ids.map(id => [id, m] as const)));
   const index = new Map(contributors({ employees: staff, founder: state.founder }).map(e => [e.id, e]));
@@ -483,19 +489,22 @@ export function developTeam(state: Roster & Pick<GameState, "policy">, staff: Em
     const old = lifeOf(e);
     if (e.career?.leaveUntil) return { ...e, morale: clamp(e.morale + 1), life: { ...old, energy: clamp(old.energy + 10) } };
     const scene = cast.get(e.id);
-    const project = state.projects.find(p => p.team.includes(e.id));
+    const project = schedule.builds.find(p => p.team.includes(e.id));
+    // Split duties add up to a single workday. A paused build leaves time
+    // for recovery unless a study or client brief still needs this teammate.
+    const working = project || studying.has(e.id) || schedule.crew?.has(e.id);
     const launch = completed.find(p => p.team.includes(e.id));
     const recovery = scene && ["nap", "quiet", "gym", "coffee", "kitchen", "game", "walk"].includes(scene.kind);
     const strain = state.policy === "crunch" ? 2.4 : state.policy === "wellness" ? 0.25 : 0.85;
     const supported = old.checkIn?.choice === "rest" && day - old.checkIn.day <= 7;
-    const energy = clamp(old.energy + (project ? -strain * (e.traits?.includes("Burnout Risk") ? 1.25 : 1) : 2.1)
+    const energy = clamp(old.energy + (working ? -strain * (e.traits?.includes("Burnout Risk") ? 1.25 : 1) : 2.1)
       + (recovery ? 1.1 : 0) + (supported ? 2 : 0));
     let life = { ...old, energy, bonds: { ...old.bonds } };
     const partner = scene?.ids.find(id => id !== e.id);
     const coworkers = new Set(project?.team);
     if (partner) coworkers.add(partner);
     if (scene?.teamMeeting) for(const id of scene.ids)coworkers.add(id);
-    const morale = e.morale - (e.career?.dispute ? 0.5 : 0) - (energy < 25 && project ? 0.35 : 0);
+    const morale = e.morale - (e.career?.dispute ? 0.5 : 0) - (energy < 25 && working ? 0.35 : 0);
     let newTie = 0;
     for (const id of coworkers) {
       const other = index.get(id);

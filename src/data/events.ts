@@ -1,4 +1,6 @@
 import type { Origin } from './founder';
+import type { FundingRound } from '../store/gameStore';
+import type { Funding } from '../store/investors';
 import { valleyIncidents } from './valleyIncidents';
 
 export interface EventDecision {
@@ -17,6 +19,9 @@ export interface EventGameState {
   office: { size: string };
   totalProjectsCompleted: number;
   eventHistory: string[];
+  funding?: Funding;
+  fundingRound?: FundingRound;
+  totalRevenueEver?: number;
   eventLog?: EventDecision[];
   daysPlayed?: number;
   researchPoints?: number;
@@ -36,6 +41,11 @@ const isEarlyStage = (state: EventGameState) => ['hacker_den', 'house'].includes
 const isMidStage = (state: EventGameState) => ['small', 'half', 'medium'].includes(getOfficeSize(state));
 const isLateStage = (state: EventGameState) => ['large', 'building', 'campus'].includes(getOfficeSize(state));
 const isHostel = isEarlyStage;
+const privateCompany = (s: EventGameState) =>
+  s.fundingRound !== 'ipo' && s.fundingRound !== 'acquired' && !s.funding?.roadshowEnds;
+export const openToAcquisition = (s: EventGameState) =>
+  privateCompany(s) && ['building', 'campus'].includes(s.office.size) &&
+  (s.totalRevenueEver ?? 0) >= 8_000_000 && (s.daysPlayed ?? 0) >= (s.funding?.counterBidDay ?? 0);
 
 export interface GameEvent {
   id: string;
@@ -53,6 +63,7 @@ export interface GameEvent {
     origin?: Origin;
     effects: {
       money?: number;
+      capital?: 'seed' | 'advisor' | 'board' | 'sell' | 'counter';
       reputation?: number;
       researchPoints?: number;
       unlockTech?: string[];
@@ -457,7 +468,7 @@ export const gameEvents: GameEvent[] = [
       "Erik has decided that letting you crash at the incubator is 'seed plus housing plus mentorship.' He wants 8% and a reserved parking pad for a car he does not own. He mentioned a vision quest.",
     probability: 0.08,
     triggerCondition: (state) =>
-      isHostel(state) && !hasSeenEvent(state, 'equity-for-couch'),
+      isHostel(state) && privateCompany(state) && !hasSeenEvent(state, 'equity-for-couch'),
     choices: [
       {
         id: 'negotiate',
@@ -468,8 +479,8 @@ export const gameEvents: GameEvent[] = [
       {
         id: 'give-slice',
         label: 'Give Him Two Percent',
-        description: 'Cheaper than a lease',
-        effects: { reputation: -8, boostMorale: 5 },
+        description: 'Give Erik 2% of the company for the lease.',
+        effects: { capital: 'advisor', reputation: -8, boostMorale: 5 },
       },
       {
         id: 'sleep-garage',
@@ -514,13 +525,14 @@ export const gameEvents: GameEvent[] = [
     description:
       "A flashy billionaire with a car that has doors that go 'like this' wants to invest. He's offering $50,000 but wants 10% of your company (reputation hit).",
     probability: 0.15,
-    triggerCondition: (state) => isEarlyStage(state) && getMoney(state) < 200000,
+    triggerCondition: (state) => isEarlyStage(state) && getMoney(state) < 200000 &&
+      (!state.fundingRound || state.fundingRound === 'none') && !state.funding?.offer && !state.funding?.suspended,
     choices: [
       {
         id: 'accept',
         label: 'Take the Money',
-        description: "His money's good, even if his advice isn't",
-        effects: { money: 50000, reputation: -5 },
+        description: 'Close Seed now. Russ gets 10% of the company.',
+        effects: { capital: 'seed', money: 50000, reputation: -5 },
       },
       {
         id: 'decline',
@@ -662,27 +674,29 @@ export const gameEvents: GameEvent[] = [
     id: 'acquisition-offer',
     title: 'Acquisition Offer from OmniCorp',
     description:
-      "OmniCorp wants to acquire your lab for $500,000. Jared thinks it's too low. Monica thinks you should counter.",
+      'OmniCorp wants the whole company. You can stay on as studio head. The buyer pays off debt first, then pays shareholders according to their stakes.',
     probability: 0.08,
-    triggerCondition: (state) => isLateStage(state) && getMoney(state) >= 250000,
+    triggerCondition: openToAcquisition,
     choices: [
       {
-        id: 'accept',
-        label: 'Accept Offer',
-        description: 'Cash out now',
-        effects: { money: 500000, reputation: -20 },
+        id: 'decline',
+        label: 'Stay independent',
+        description: 'Keep the option of a future IPO.',
+        effects: {},
       },
       {
         id: 'counter',
-        label: 'Counter: $1 Million',
-        description: 'Bold move',
-        effects: { reputation: 10 },
+        label: 'Ask for a 25% premium',
+        description: 'Walk away today. OmniCorp will price a new bid in 14 days based on sales then.',
+        outcome: 'OmniCorp agreed to a premium. Return to The Valley in 14 days for the new bid.',
+        effects: { capital: 'counter' },
       },
       {
-        id: 'decline',
-        label: 'Not For Sale',
-        description: 'This is your vision',
-        effects: { reputation: 15 },
+        id: 'accept',
+        label: 'Sell to OmniCorp',
+        description: 'Sell all shares. Keep managing the studio or start New Game+.',
+        outcome: 'OmniCorp acquired your company. Your team stays together. Review the sale in The Valley.',
+        effects: { capital: 'sell' },
       },
     ],
   },
@@ -1208,13 +1222,14 @@ export const gameEvents: GameEvent[] = [
     description:
       'Investors want a board seat in exchange for growth capital.',
     probability: 0.06,
-    triggerCondition: (state) => isMidStage(state) && getMoney(state) >= 150000 && !hasSeenEvent(state, 'board-seat'),
+    triggerCondition: (state) => isMidStage(state) && privateCompany(state) && getMoney(state) >= 150000 &&
+      !!state.funding?.deals.some(deal => deal.cash > 0) && !state.funding.suspended && !hasSeenEvent(state, 'board-seat'),
     choices: [
       {
         id: 'accept',
         label: 'Grant the Seat',
-        description: 'Take the capital',
-        effects: { money: 75000, reputation: 5 },
+        description: 'Sell 3% to the growth syndicate. Director approval adds seven days to a future IPO roadshow.',
+        effects: { capital: 'board', money: 75000, reputation: 5 },
       },
       {
         id: 'decline',
@@ -1230,12 +1245,12 @@ export const gameEvents: GameEvent[] = [
     description:
       'The press is speculating about an IPO. The hype is real.',
     probability: 0.05,
-    triggerCondition: (state) => isLateStage(state) && getReputation(state) >= 60 && !hasSeenEvent(state, 'ipo-rumor'),
+    triggerCondition: (state) => isLateStage(state) && privateCompany(state) && getReputation(state) >= 60 && !hasSeenEvent(state, 'ipo-rumor'),
     choices: [
       {
         id: 'embrace',
         label: 'Embrace the Hype',
-        description: 'Ride the momentum',
+        description: 'Book a paid speaking tour. Your actual listing still needs a roadshow.',
         effects: { reputation: 20, money: 50000 },
       },
       {

@@ -25,7 +25,7 @@
 }
 .conversation-portrait:hover span:last-child { background: #486750; }
 .conversation-portrait canvas {
-  width: clamp(100px, 25vw, 158px);
+  width: clamp(110px, 30vw, 214px);
   aspect-ratio: 1;
   height: auto;
   border-radius: 50%;

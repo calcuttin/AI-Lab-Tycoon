@@ -1,0 +1,49 @@
+.time-controls { position: relative; }
+.day-progress { position: absolute; inset: auto 4px -2px; width: calc(100% - 8px); height: 2px; border: 0; accent-color: #d0ef9a; background: transparent; }
+.day-progress::-webkit-progress-bar { background: transparent; }
+.day-progress::-webkit-progress-value { background: #d0ef9a; }
+.cash-strip, .rollout, .lease-checks > div {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .6rem 1rem; font-size: .84rem; line-height: 1.5; color: #bdc6b8;
+}
+.cash-strip {
+  margin: -.3rem 0 1.15rem; padding: .45rem .85rem;
+  background: #1c241d; border: 1px solid #343e32; border-radius: .625rem;
+}
+.cash-strip strong, .lease-checks .met { color: #c1e59c; }
+.cash-strip.at-risk { border-color: #92623b; }
+.cash-strip.at-risk > span:nth-child(2) { color: #ffbc84; }
+.cash-strip .ui-button { min-height: 32px; padding: .4rem .7rem; }
+.cash-flow { display: grid; gap: .8rem; }
+.cash-flow h2, .cash-flow h3, .lease-checks h3 { font-weight: 600; color: #eff3e8; }
+.cash-flow h2 { font-size: 1.5rem; }
+.cash-flow label, .cash-flow summary { cursor: pointer; font-size: .9rem; }
+.cash-flow input { accent-color: #c1e59c; margin-right: .4rem; }
+.lease-checks { margin: 1rem 0; }
+.lease-checks > div { padding: .55rem 0; border-bottom: 1px solid #ffffff15; }
+.lease-checks p, .cash-flow p { font-size: .87rem; color: #bfc9ba; line-height: 1.55; margin: .55rem 0; }
+.lease-link { color: #d0ecab; text-decoration: underline; text-underline-offset: 3px; }
+.lease-link:hover { color: #f0fada; }
+.journey-next > span { font-size: .95rem; font-weight: 600; }
+.lease-checks--hq {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: .85rem 1.3rem; margin: 1rem 0 .25rem; scroll-margin-top: 9rem;
+}
+.lease-checks--hq :is(h3, p) { grid-column: 1 / -1; margin: 0; }
+.lease-checks--hq h3 { font-size: .87rem; }
+.lease-checks--hq > div { padding: 0; border: 0; gap: .3rem .55rem; font-size: .8rem; align-content: end; }
+.lease-checks--hq strong { font-variant-numeric: tabular-nums; }
+.lease-checks--hq progress {
+  display: block; flex: 1 0 100%; height: 4px; appearance: none; border: 0;
+  border-radius: 3px; overflow: hidden; background: #415045; accent-color: #c1e59c;
+}
+.lease-checks--hq progress::-webkit-progress-bar { background: #415045; }
+.lease-checks--hq progress::-webkit-progress-value { background: #c1e59c; }
+.lease-checks--hq progress::-moz-progress-bar { background: #c1e59c; }
+.rollout { padding: .9rem 1.1rem; border-top: 1px solid #ffffff14; }
+.rollout strong { color: #e8efdf; }
+.rollout span { color: #c1e59c; }
+.rollout p { margin: .12rem 0; }
+.rollout-options { display: flex; flex-wrap: wrap; gap: .5rem; }
+.rollout progress { accent-color: #c1e59c; }
+.payroll-warning { border-inline-start: 3px solid #e9ab6e; padding: .6rem .85rem; background: #362c22; color: #f4cca5; font-size: .9rem; line-height: 1.45; }

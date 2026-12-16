@@ -30,7 +30,7 @@ const portraits: Profile[] = [
   ["ae704c","241c19","curls","square", 1,93,86,1, -2,1,148, 119,1,3, 95,105,1,1, 3,1],
   ["be7c56","37251d","coils","heart", 2,104,85,3, 2,5,116, 106,-3,0, 123,104,6,2, 0,0],
   ["d29971","231e1d","part","square", -1,107,64,3, -2,0,107, 95,0,-1, 101,83,1,-2, 0,0],
-  ["da9672","713c26","waves","long", 0,102,98,1, 2,4,95, 89,4,5, 112,122,3,-1, 0,2],
+  ["da9672","603c2c","waves","long", 0,102,98,1, 2,4,95, 89,4,5, 112,122,3,-1, 0,2],
   ["dc9d77","814a2b","tousled","long", 2,89,83,-1, -1,2,123, 109,6,5, 91,81,1,-2, 3,1],
   ["e2a17a","241d20","fringe","diamond", 3,110,78,4, 0,1,88, 93,-3,-2, 96,111,0,2, 0,0],
   ["8d5037","251a1c","locs","oval", -1,113,87,0, -2,2,128, 129,-1,-2, 111,133,4,2, 3,0],
@@ -77,9 +77,9 @@ const portraits: Profile[] = [
 // Sweep direction, fall below the ears and width of the lower layers.
 // Positive sweep tucks the left side behind the ear.
 const layers: Record<number, [number,number,number]> = {
-  0: [-.65,1.04,1.06], 4: [.82,.95,1.03], 8: [-1,1.19,1.02],
+  0: [-.65,1.04,1.06], 4: [-.87,.95,1.03], 8: [-.45,1.10,1.10],
   10: [-.17,1.08,.97], 11: [1,.65,.96], 14: [-.91,.79,1.12],
-  16: [-.9,1.12,1.04], 20: [-1,.95,1.09], 24: [.5,1.17,1.1],
+  16: [-.9,1.12,1.04], 18: [0,.62,1], 20: [-1,.95,1.09], 24: [.5,1.17,1.1],
   26: [.1,.93,1.04], 30: [.2,1.04,1.17], 32: [.62,1.1,1.03],
   35: [-.75,.85,1.07], 37: [.34,.83,1.12], 41: [.05,1,1.03],
   46: [-.86,1.18,1.12], 48: [.08,1.28,1.08], 49: [-.74,.72,1.09],
@@ -95,7 +95,8 @@ export function portraitFeatures(id: string, tile?: number) {
   const [temple, cheek, jaw, chin, lower] = contours[shape];
   const [sweep, fall, volume] = layers[tile ?? -1] ?? [0,1,1];
   return {
-    sweep, fall, volume, bangs: tile === 39 || tile === 22,
+    sweep, fall, volume, mouthDrop:0, chinDrop:0, contour:[] as number[],
+    eyeFit:{width:0,opening:0,lift:0,arch:[1.8,1.8],flare:[.16,.16]}, bangs: tile === 39 || tile === 22,
     skin: fit && "#"+skin, hair: fit && "#"+hair, style: fit && style,
     temple, cheek, jaw, chin, lower, spacing, eyes: eyes/100, aperture: aperture/100,
     lift, browHeight, arch, brow: brow/100, nose: nose/100, length, depth,

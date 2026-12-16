@@ -1,3 +1,7 @@
+import { labSchedule, researchCount } from './labSchedule';
+import { launchProjection, productSales, growSubscriptions, markets, rolloutTerms } from './demand';
+import { leaseTerms, recurringIncome, settleCash, bridgeTerms, garageSubscriptions } from './operations';
+import { travelSession } from "./officeTravel";
 import { workspaceFor, type Workspace } from "../data/workspace";
 import { contributors, founderId } from "../data/contributors";
 import { founderChapter, founderFrom, pitchBonus, restoreFounder, signingTerms, trainingCost,
@@ -5,8 +9,8 @@ import { founderChapter, founderFrom, pitchBonus, restoreFounder, signingTerms, 
 import { companyNameFrom, defaultCompanyName } from '../data/company';
 import { advanceCare, decide, type Career, type Departure, type Decision } from './employeeCare';
 import { developTeam, lifeOf, onboard, remember, supportTeam, withoutTeammate, type Life, type Support } from './teamStories';
-import { compete, labShare, launchIncome, profileFor, responses, reviewLaunch, rivalHeadline, rivalRecord, rivals, type Reception, type Response } from './valley';
-import { incomingOffer, initialFunding, leverage, negotiate, founderLegacy, ownership, roundNames, type Counter, type Funding } from './investors';
+import { compete, labShare, profileFor, responseTerms, reviewLaunch, rivalHeadline, rivalRecord, rivals, type Reception, type Response } from './valley';
+import { incomingOffer, initialFunding, leverage, negotiate, campaignExit, exitTerms, eventCapital, prestigePreview, backupRun, swapPreviousRun, ownership, roundNames, type Counter, type Funding } from './investors';
 import { create, type StateCreator, type StoreApi, type UseBoundStore } from 'zustand';
 import { captureHotState, refreshHotStore, type HotStateSnapshot } from './hotState';
 import { projectTypes } from '../data/projectTypes';
@@ -23,10 +27,10 @@ import { inspectPlan } from '../data/walkGrid';
 import { officeSites, type Assignments } from '../data/officeSites';
 import { relocateOfficeUpgrades } from '../data/officeRelocation';
 import { playSound } from '../systems/audio';
-import { emitNotification, showNotification, triggerParticleEffect } from '../systems/feedback';
+import { emitNotification, showNotification, triggerParticleEffect, type NotificationPayload } from '../systems/feedback';
 import { computeProjectDailyProgress } from './projectProgress';
 import { BALANCE } from '../data/balance';
-import { getInitialContracts, type Contract } from '../data/contracts';
+import { getInitialContracts, contractStaffing, refreshContracts, type Contract } from '../data/contracts';
 import { achievements } from '../data/achievements';
 import { storyMilestones, type StoryMilestone } from '../data/characters';
 import {
@@ -125,6 +129,13 @@ export interface Competitor {
 }
 
 export interface ShippedProduct {
+  // Absent on releases shipped before the subscription economy.
+  type?: string;
+  customers?: number;
+  launchCustomers?: number;
+  launchDay?: number;
+  demand?: number;
+  rollout?: { level: number; day: number; duration: number };
   id: string;
   name: string;
   dailyRevenue: number;
@@ -142,14 +153,27 @@ export interface DailyLog {
   events: string[];
 }
 
-export type FundingRound = 'none' | 'seed' | 'series_a' | 'series_b' | 'series_c' | 'ipo';
+type MonthlyReport = DailyLog & { billedOn?: string };
 
+// Older saves reported the opening bill for the month instead of its closing
+// bill. The next month's first log still has the exact amount charged.
+function restoreReport(report?: MonthlyReport | null, opening?: DailyLog): MonthlyReport | null {
+  if (!report || report.billedOn || !opening) return report ?? null;
+  const month = new Date(report.date);
+  const expected = new Date(month.getFullYear(), month.getMonth() + 1, 1);
+  if (new Date(opening.date).toDateString() !== expected.toDateString()) return report;
+  return { ...report, expenses: opening.expenses, billedOn: opening.date };
+}
+
+export type FundingRound = 'none' | 'seed' | 'series_a' | 'series_b' | 'series_c' | 'ipo' | 'acquired';
+
+type Release = ShippedProduct & { launchRevenue: number; demand: number };
 type ProjectUpdateResult = {
+  launches: Release[];
   updatedProjects: Project[];
   completedProjects: Project[];
   revenue: number;
   reputationGain: number;
-  newUnlockedTypes: string[];
   moraleDeltasByEmployee: Map<string, number>;
 };
 
@@ -204,38 +228,33 @@ type RandomEventResult = {
   event: GameEvent | null;
 };
 
-type NotificationPayload = {
-  message: string;
-  type: 'success' | 'info' | 'warning' | 'error';
-  duration: number;
-};
-
 export function updateContractsForDay(
   contracts: Contract[],
   newDaysPlayed: number,
+  state: Pick<GameState, 'employees' | 'projects' | 'researchNodes' | 'founder' | 'totalContractsCompleted'>,
 ): { contracts: Contract[]; completedCount: number; revenue: number } {
   let completedCount = 0;
   let revenue = 0;
 
-  const updatedContracts = contracts.map((contract) => {
-    if (contract.status !== 'active' || contract.acceptedOnDay == null) return contract;
-
-    const elapsedDays = newDaysPlayed - contract.acceptedOnDay;
-    if (elapsedDays > contract.deadline) {
-      return { ...contract, status: 'failed' as const };
-    }
-
-    const progress = contract.progress + 1;
-    if (progress >= contract.workRequired) {
+  const updated = contracts.map((contract): Contract => {
+    if (contract.status !== 'active') return contract;
+    const acceptedOnDay = contract.acceptedOnDay ?? newDaysPlayed - 1;
+    const elapsed = newDaysPlayed - acceptedOnDay;
+    const { rate } = contractStaffing(contract, state);
+    const worked = rate > 0 && elapsed > 0 && elapsed <= contract.deadline && contract.lastWorkedOnDay !== newDaysPlayed;
+    const progress = contract.progress + (worked ? rate : 0);
+    const next = { ...contract, acceptedOnDay, progress,
+      lastWorkedOnDay: worked ? newDaysPlayed : contract.lastWorkedOnDay };
+    if (worked && progress + 1e-8 >= contract.workRequired) {
       completedCount += 1;
       revenue += contract.reward;
-      return { ...contract, progress, status: 'completed' as const };
+      return { ...next, progress: contract.workRequired, status: 'completed', closedOnDay: newDaysPlayed };
     }
-
-    return { ...contract, progress };
+    if (elapsed >= contract.deadline) return { ...next, status: 'failed', closedOnDay: newDaysPlayed };
+    return next;
   });
-
-  return { contracts: updatedContracts, completedCount, revenue };
+  const board = refreshContracts(updated, newDaysPlayed, state.totalContractsCompleted + completedCount);
+  return { contracts: board, completedCount, revenue };
 }
 
 export function applyEmployeeMoraleForDay(
@@ -275,11 +294,7 @@ export function calculateDailyFinance(
   revenue: number,
 ): FinanceResult {
   // Passive income from shipped products
-  const phase = companyPhases.find((p) => p.id === state.companyPhase);
-  const passiveMultiplier = phase?.rewards?.passiveIncomeBonus ?? 1;
-  const passiveIncome = Math.floor(
-    state.shippedProducts.reduce((sum, p) => sum + launchIncome(p), 0) * passiveMultiplier
-  );
+  const passiveIncome = recurringIncome(state);
   const totalRevenue = revenue + passiveIncome;
 
   // Pay salaries (only on first day of month)
@@ -300,7 +315,7 @@ export function calculateDailyFinance(
 
 export function computePhaseTransition(
   currentPhase: CompanyPhaseId,
-  newMoneyVal: number,
+  earnedRevenue: number,
   repSoFar: number,
   employeeCount: number,
   totalProjectsCompleted: number,
@@ -315,7 +330,7 @@ export function computePhaseTransition(
     const next = companyPhases[phaseIndex + 1];
     const req = next.requirement;
     const met =
-      (req.money == null || newMoneyVal >= req.money) &&
+      (req.revenue == null || earnedRevenue >= req.revenue) &&
       (req.reputation == null || repSoFar >= req.reputation) &&
       (req.employees == null || employeeCount >= req.employees) &&
       (req.projectsCompleted == null || totalProjectsCompleted + completedProjectsToday >= req.projectsCompleted) &&
@@ -376,10 +391,17 @@ export function evolveCompetitors(
   return { competitors: normalized, news };
 }
 
-export function updateChallengesForDay(input: ChallengeUpdateInput): ChallengeUpdateResult {
+export function updateChallengesForDay(
+  input: ChallengeUpdateInput,
+  context?: GameState & { madeProjectProgress: boolean },
+): ChallengeUpdateResult {
   const newDaysPlayed = input.daysPlayed + 1;
+  const worked = Number(input.completedProjects > 0 || context?.madeProjectProgress === true);
+  const clientDay = Number(context?.contracts.some(c => c.lastWorkedOnDay === newDaysPlayed) ?? false);
   const dailyProgress: Partial<Record<ChallengeGoalType, number>> = {
     ...input.dailyChallengeProgress,
+    project_days: worked,
+    contract_days: clientDay,
     complete_projects: (input.dailyChallengeProgress.complete_projects ?? 0) + input.completedProjects,
     earn_money: (input.dailyChallengeProgress.earn_money ?? 0) + input.totalRevenue,
     reach_morale: Math.max(input.dailyChallengeProgress.reach_morale ?? 0, input.avgMorale),
@@ -387,6 +409,8 @@ export function updateChallengesForDay(input: ChallengeUpdateInput): ChallengeUp
   };
   const weeklyProgress: Partial<Record<ChallengeGoalType, number>> = {
     ...input.weeklyChallengeProgress,
+    project_days: (input.weeklyChallengeProgress.project_days ?? 0) + worked,
+    contract_days: (input.weeklyChallengeProgress.contract_days ?? 0) + clientDay,
     complete_projects: (input.weeklyChallengeProgress.complete_projects ?? 0) + input.completedProjects,
     earn_money: (input.weeklyChallengeProgress.earn_money ?? 0) + input.totalRevenue,
     reach_morale: Math.max(input.weeklyChallengeProgress.reach_morale ?? 0, input.avgMorale),
@@ -415,9 +439,15 @@ export function updateChallengesForDay(input: ChallengeUpdateInput): ChallengeUp
     weeklyCompleted = true;
   }
 
+  // An older save can carry a three-contract goal or default to project
+  // work before the player can afford a first build. Preserve earned credit.
+  const obsolete = weekly?.goalType === 'complete_contracts' && weekly.target > 1;
+  const stranded = context && weekly && !weeklyProgress[weekly.goalType] &&
+    !context.employees.length && !context.projects.length && context.money < projectTypes[0].baseCost &&
+    ['project_days', 'complete_projects', 'ship_products', 'hire_employees', 'train_employees'].includes(weekly.goalType);
   return {
-    dailyChallenge: generateDailyChallenge(newDaysPlayed),
-    weeklyChallenge: rollover || !weekly ? generateWeeklyChallenge(nextWeek) : weekly,
+    dailyChallenge: generateDailyChallenge(newDaysPlayed, context),
+    weeklyChallenge: rollover || !weekly || obsolete || stranded ? generateWeeklyChallenge(nextWeek, context, newDaysPlayed) : weekly,
     dailyChallengeProgress: {},
     weeklyChallengeProgress: rollover ? {} : weeklyProgress,
     dailyChallengeDaySeed: newDaysPlayed,
@@ -505,6 +535,7 @@ export function getChallengeNotifications(
   const notifications: NotificationPayload[] = [];
   if (dailyCompleted && dailyChallenge) {
     notifications.push({
+      challenge: 'daily', reward: dailyChallenge.rewardMoney,
       message: `✅ Daily challenge completed! +$${dailyChallenge.rewardMoney.toLocaleString()}`,
       type: 'success',
       duration: 3000,
@@ -512,6 +543,7 @@ export function getChallengeNotifications(
   }
   if (weeklyCompleted && weeklyChallenge) {
     notifications.push({
+      challenge: 'weekly', reward: weeklyChallenge.rewardMoney,
       message: `✅ Weekly challenge completed! +$${weeklyChallenge.rewardMoney.toLocaleString()}`,
       type: 'success',
       duration: 4000,
@@ -529,15 +561,13 @@ export function getPhaseNotification(phaseName: string | null): NotificationPayl
   };
 }
 
-export function launchRevenue(project: Project) {
-  const base = project.marketAppeal * BALANCE.projectRevenue.baseMultiplier;
-  const teamBonus = 1 + project.team.length * BALANCE.projectRevenue.teamSizeBonusPerMember;
-  return Math.floor(base * (project.quality / 10) * teamBonus);
+export function launchRevenue(project: Project, products: ShippedProduct[] = []) {
+  return productSales(project, products);
 }
 
-export function getProjectCompletionNotifications(projects: Project[]): NotificationPayload[] {
-  return projects.map((project) => ({
-    message: `🎉 "${project.name}" completed! +$${launchRevenue(project).toLocaleString()}`,
+export function getProjectCompletionNotifications(projects: Project[], sales?: number[]): NotificationPayload[] {
+  return projects.map((project, index) => ({
+    message: `🎉 "${project.name}" completed! +$${(sales?.[index] ?? launchRevenue(project)).toLocaleString()}`,
     type: 'success',
     duration: 4000,
   }));
@@ -547,14 +577,16 @@ export function updateProjectsForDay(
   state: GameState,
   combinedBonuses: CombinedBonuses,
   roomBonuses: RoomEffects,
+  date = state.currentDate,
 ): ProjectUpdateResult {
   const completedProjects: Project[] = [];
   let revenue = 0;
   let reputationGain = 0;
-  const newUnlockedTypes: string[] = [];
+  const launches: Release[] = [];
   const moraleDeltasByEmployee = new Map<string, number>();
 
   const roster = contributors(state);
+  const workload = labSchedule(state, combinedBonuses.researchBonus);
   const updatedProjects = state.projects
     .map(project => {
       const team = roster.filter(e => !e.career?.leaveUntil && project.team.includes(e.id));
@@ -567,14 +599,16 @@ export function updateProjectsForDay(
         state.office.upgrades.computers,
         combinedBonuses,
         roomBonuses,
+        workload,
       );
       const progressGain = progressPreview.dailyProgress;
+      if (!progressGain) return project;
       const qualityIncrease = progressPreview.qualityPerDay;
 
       const totalMgmtSkill = team.reduce((sum, e) => sum + e.skills.management, 0);
       const avgMgmt = totalMgmtSkill / team.length;
 
-      const newProgress = Math.min(project.progress + progressGain, project.maxProgress);
+      const newProgress = Math.min(Number((project.progress + progressGain).toFixed(5)), project.maxProgress);
       const newQuality = Math.min(10, project.quality + qualityIncrease);
 
       // Track morale changes without mutating state directly
@@ -597,20 +631,23 @@ export function updateProjectsForDay(
 
       // Check if project is completed
       if (newProgress >= project.maxProgress && project.progress < project.maxProgress) {
-        const finished = { ...project, workdays: (project.workdays ?? 0) + 1, quality: newQuality, team: team.map(e => e.id) };
+        const finished = { ...project, progress: newProgress, workdays: (project.workdays ?? 0) + 1, quality: newQuality, team: team.map(e => e.id) };
         completedProjects.push(finished);
-        revenue += launchRevenue(finished);
+        const previous = launches.length ? [...state.shippedProducts, ...launches] : state.shippedProducts;
+        const { customers, dailyRevenue, demand } = launchProjection(finished, previous, state.competitors);
+        const sales = launchRevenue(finished, previous);
+        revenue += sales;
+        launches.push({
+          id: `product-${finished.id}`, name: finished.name, type: finished.type, quality: newQuality,
+          launchRevenue: sales, dailyRevenue, customers, demand,
+          launchCustomers: customers, launchDay: state.daysPlayed + 1, unlockedAt: date.toISOString(),
+        });
 
-        reputationGain += Math.floor(
+        reputationGain += Math.floor(demand * (
           newQuality * BALANCE.projectRevenue.reputationPerQuality
           + project.marketAppeal * BALANCE.projectRevenue.reputationPerAppeal
-          + (team.length * BALANCE.projectRevenue.reputationPerTeamMember),
+          + (team.length * BALANCE.projectRevenue.reputationPerTeamMember)),
         );
-
-        // Unlock new project types based on complexity
-        if (project.complexity === 'revolutionary' && !state.unlockedProjectTypes.includes('agi')) {
-          newUnlockedTypes.push('agi');
-        }
 
         return null; // Remove from active projects
       }
@@ -627,9 +664,8 @@ export function updateProjectsForDay(
   return {
     updatedProjects,
     completedProjects,
-    revenue,
+    launches, revenue,
     reputationGain,
-    newUnlockedTypes,
     moraleDeltasByEmployee,
   };
 }
@@ -642,8 +678,33 @@ function unlockResearch(nodes: ResearchNode[], technologies: string[]) {
     ? { ...node, unlocked: true } : node);
 }
 
-export function researcherAvailable(employees: Employee[]) {
-  return employees.some(e => e.role === 'researcher' && !e.career?.leaveUntil);
+// Saves used to serialize the entire research catalog. Refresh descriptions
+// and prerequisite edges, but honor already paid work and completed studies.
+function restoreResearch(saved: ResearchNode[] = [], technologies: string[] = [], products: string[] = []) {
+  const byId = new Map(saved.map(node => [node.id, node]));
+  const known = new Set([...technologies, ...saved.filter(n => n.completed).map(n => n.id)]);
+  const nodes = initialResearchNodes.map(definition => {
+    const prior = byId.get(definition.id);
+    byId.delete(definition.id);
+    const completed = known.has(definition.id);
+    // A study already underway keeps the workload quoted when it was funded.
+    const timeRequired = !completed && prior && prior.progress > 0 && prior.timeRequired > 0
+      ? prior.timeRequired : definition.timeRequired;
+    const progress = completed ? timeRequired : Math.max(0, Math.min(timeRequired, prior?.progress ?? 0));
+    return { ...definition, timeRequired, completed, progress, unlocked: definition.unlocked || completed || progress > 0 };
+  });
+  const unlockedTechnologies = [...known];
+  const builds = projectTypes.filter(t => t.requiredTech.every(id => known.has(id))).map(t => t.id);
+  const legacy = products.filter(id => id !== 'agi' || known.has('agi-research'));
+  return {
+    researchNodes: unlockResearch([...nodes, ...byId.values()], unlockedTechnologies),
+    unlockedTechnologies,
+    unlockedProjectTypes: [...new Set([...legacy, ...builds])],
+  };
+}
+
+export function researcherAvailable(employees: Employee[], founder?: Founder | null) {
+  return researchCount({ employees, founder }) > 0;
 }
 
 // Leave the final day to the simulation so unlocks, milestones and challenges
@@ -657,11 +718,11 @@ export function updateResearchForDay(
   state: GameState,
   combinedBonuses: { researchBonus: number },
 ): ResearchUpdateResult {
-  const hasResearcher = researcherAvailable(state.employees);
+  const { assignments } = labSchedule(state, combinedBonuses.researchBonus);
   const updatedResearch = state.researchNodes.map(node => {
-    if (!hasResearcher || !node.unlocked || node.completed || !node.progress) return node;
-    // Keep fractional work from 10% and 25% upgrades across day boundaries.
-    const newProgress = Number((node.progress + 1 + combinedBonuses.researchBonus).toFixed(5));
+    const assignment = assignments.get(node.id);
+    if (!assignment) return node;
+    const newProgress = Number((node.progress + assignment.rate).toFixed(5));
 
     if (newProgress >= node.timeRequired) {
       // Complete research
@@ -686,6 +747,7 @@ export function updateResearchForDay(
 }
 
 export interface GameState {
+  officeTravel: ReturnType<typeof travelSession>;
   // Core resources
   money: number;
   reputation: number;
@@ -693,6 +755,21 @@ export interface GameState {
   
   // Time
   currentDate: Date;
+  daySeconds: 1 | 24;
+  setDaySeconds: (seconds: 1 | 24) => void;
+  debt: number;
+  bridgeUsed: boolean;
+  leaseStart: number;
+  downsize: () => boolean;
+  quietReports: boolean;
+  lastReport: MonthlyReport | null;
+  setQuietReports: (quiet: boolean) => void;
+  takeBridge: () => boolean;
+  repayDebt: () => void;
+  rollOutProduct: (id: string, express?: boolean) => boolean;
+  takeCompanyPublic: () => boolean;
+  cancelRoadshow: () => void;
+  restorePreviousRun: () => boolean;
   gameSpeed: 0 | 1 | 2 | 4;
   isPaused: boolean;
   
@@ -719,7 +796,7 @@ export interface GameState {
   meetingOpen: boolean;
   setMeetingOpen: (open: boolean) => void;
   counterOffer: (ask: Counter) => void;
-  resolveOffer: (accept: boolean) => void;
+  resolveOffer: (decision: boolean | 'suspend' | 'resume') => void;
   respondToReviews: (productId: string, response: Response) => void;
   companyPhase: CompanyPhaseId;
   
@@ -752,6 +829,7 @@ export interface GameState {
   revenueThisDay: number;
   projectsCompletedThisDay: number;
   revenueHistory: number[];
+  subscriptionHistory: number[];
   moraleHistory: number[];
   reputationHistory: number[];
   competitorNews: CompetitorNewsItem[];
@@ -759,7 +837,7 @@ export interface GameState {
   triggeredStoryMilestones: string[];
   activeStoryMilestone: StoryMilestone | null;
   dailyLogs: DailyLog[];
-  monthlyReport: DailyLog | null;
+  monthlyReport: MonthlyReport | null;
 
   // Actions
   setGameSpeed: (speed: 0 | 1 | 2 | 4) => void;
@@ -800,8 +878,9 @@ export interface GameState {
   dismissMonthlyReport: () => void;
   trainEmployee: (employeeId: string, skill: keyof Employee['skills']) => void;
   acceptContract: (contractId: string) => boolean;
+  withdrawContract: (contractId: string) => boolean;
   addLegacyPoints: (amount: number) => void;
-  prestigeReset: () => void;
+  prestigeReset: () => boolean;
   companyName: string;
   renameCompany: (name: string) => void;
   founder: Founder | null;
@@ -862,14 +941,14 @@ export function isAchievementUnlocked(id: string, state: GameState): boolean {
     case 'rooms-20': return installedUpgrades.length >= 20;
     case 'room-upgrade': return installedUpgrades.some((upgrade) => upgrade.level >= 2);
     case 'room-max-level': return installedUpgrades.some((upgrade) => upgrade.level >= 3);
-    case 'room-dev-pit': return upgradeIds.has('basic_desks') || roomTypes.has('dev_pit');
+    case 'room-dev-pit': return upgradeIds.has('dev_workstations') || roomTypes.has('dev_pit');
     case 'room-server': return upgradeIds.has('server_room') || upgradeIds.has('server_closet') || roomTypes.has('server_room');
     case 'room-gym': return upgradeIds.has('gym_corner') || upgradeIds.has('full_gym') || roomTypes.has('gym');
     case 'room-exec': return upgradeIds.has('exec_office') || roomTypes.has('exec_office');
     case 'room-game': return upgradeIds.has('game_corner') || roomTypes.has('game_room');
-    case 'room-variety': return new Set(installedUpgrades.map((upgrade) => upgrade.upgradeId)).size >= 5;
-    case 'room-all-types': return new Set(installedUpgrades.map((upgrade) => upgrade.upgradeId)).size >= 8;
-    case 'campus-full': return state.office.size === 'campus' && installedUpgrades.length >= 8;
+    case 'room-variety': return upgradeIds.size >= 5;
+    case 'room-all-types': return upgradeIds.size >= 8;
+    case 'campus-full': return state.office.size === 'campus' && installedUpgrades.length >= 20;
     default: return false;
   }
 }
@@ -887,7 +966,7 @@ const initialResearchNodes: ResearchNode[] = [
     unlocked: true,
     completed: false,
     prerequisites: [],
-    unlocks: ['transformer-advanced', 'multimodal-basics'],
+    unlocks: ['transformer-advanced', 'multimodal-basics', 'efficient-training'],
   },
   {
     id: 'transformer-advanced',
@@ -899,7 +978,7 @@ const initialResearchNodes: ResearchNode[] = [
     unlocked: false,
     completed: false,
     prerequisites: ['transformer-basics'],
-    unlocks: ['rlhf-basics'],
+    unlocks: ['rlhf-basics', 'few-shot-learning', 'neural-architecture'],
   },
   {
     id: 'rlhf-basics',
@@ -911,14 +990,14 @@ const initialResearchNodes: ResearchNode[] = [
     unlocked: false,
     completed: false,
     prerequisites: ['transformer-advanced'],
-    unlocks: ['constitutional-ai'],
+    unlocks: ['constitutional-ai', 'reinforcement-learning'],
   },
   {
     id: 'constitutional-ai',
     name: 'Constitutional AI (The Sequel)',
     description: 'AI that follows rules... sometimes',
     cost: 30000,
-    timeRequired: 90,
+    timeRequired: 135,
     progress: 0,
     unlocked: false,
     completed: false,
@@ -942,7 +1021,7 @@ const initialResearchNodes: ResearchNode[] = [
     name: 'GPT-Vision',
     description: 'See what the model sees',
     cost: 35000,
-    timeRequired: 90,
+    timeRequired: 135,
     progress: 0,
     unlocked: false,
     completed: false,
@@ -954,7 +1033,7 @@ const initialResearchNodes: ResearchNode[] = [
     name: 'AutoGPT but Actually Good',
     description: 'AI Agents That Don\'t Hallucinate',
     cost: 50000,
-    timeRequired: 120,
+    timeRequired: 180,
     progress: 0,
     unlocked: false,
     completed: false,
@@ -966,11 +1045,11 @@ const initialResearchNodes: ResearchNode[] = [
     name: 'AGI Research',
     description: 'The final frontier... maybe',
     cost: 100000,
-    timeRequired: 365,
+    timeRequired: 540,
     progress: 0,
     unlocked: false,
     completed: false,
-    prerequisites: ['agent-systems'],
+    prerequisites: ['agent-systems', 'neural-architecture'],
     unlocks: [],
   },
   {
@@ -1012,14 +1091,14 @@ const initialResearchNodes: ResearchNode[] = [
   {
     id: 'neural-architecture',
     name: 'Neural Architecture Search',
-    description: 'Let AI design better AI architectures',
+    description: 'Speed up all lab studies by 20% and complex and revolutionary projects by 15%.',
     cost: 28000,
     timeRequired: 70,
     progress: 0,
     unlocked: false,
     completed: false,
     prerequisites: ['transformer-advanced'],
-    unlocks: [],
+    unlocks: ['agi-research'],
   },
 ];
 
@@ -1067,6 +1146,7 @@ const initialCompetitors: Competitor[] = [
 ];
 
 const createGameState: StateCreator<GameState> = (set, get) => ({
+  officeTravel: travelSession(),
   companyName: defaultCompanyName,
   founder: null,
   saveFounder: (profile) => {
@@ -1114,6 +1194,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
   },
   // Initial state - Start with more money and paused
   money: 100000,
+  debt: 0, bridgeUsed: false, leaseStart: 0, daySeconds: 24, lastReport: null, quietReports: false,
   reputation: 0,
   researchPoints: 0,
   currentDate: initialDate,
@@ -1176,6 +1257,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
   revenueThisDay: 0,
   projectsCompletedThisDay: 0,
   revenueHistory: [],
+  subscriptionHistory: [],
   moraleHistory: [],
   reputationHistory: [],
   competitorNews: [],
@@ -1186,6 +1268,60 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
   monthlyReport: null,
 
   // Actions
+  setQuietReports: (quietReports) => { set({ quietReports }); get().saveGame(); },
+  setDaySeconds: (daySeconds) => { set({ daySeconds }); get().saveGame(); },
+
+  takeBridge: () => {
+    const terms = bridgeTerms(get());
+    if (!terms.available) return false;
+    set(s => ({ bridgeUsed: true, money: s.money + terms.amount, debt: s.debt + terms.due }));
+    get().saveGame();
+    return true;
+  },
+
+  repayDebt: () => {
+    const { money, debt } = get();
+    const paid = Math.min(money, debt);
+    if (paid <= 0) return;
+    set({ money: money - paid, debt: debt - paid });
+    get().saveGame();
+  },
+
+  downsize: () => {
+    const state = get();
+    const prev = officeLayouts[officeOrder.indexOf(state.office.size) - 1];
+    if (!prev) return false;
+    const { office } = state;
+    const installedUpgrades = relocateOfficeUpgrades(office.installedUpgrades, prev.id);
+    if (state.employees.length > prev.baseCapacity + calculateUpgradeBonuses(installedUpgrades).capacity) return false;
+    const grid = officeGridSizes[prev.id];
+    set({
+      leaseStart: state.daysPlayed, officeTravel: travelSession(),
+      office: { ...office, level: officeOrder.indexOf(prev.id) + 1, size: prev.id,
+        floorPlans: undefined, assignments: undefined, finishes: undefined,
+        rent: prev.baseRent, installedUpgrades, gridWidth: grid.width, gridHeight: grid.height },
+    });
+    get().saveGame();
+    return true;
+  },
+
+  rollOutProduct: (id, express = false) => {
+    const state = get();
+    const product = state.shippedProducts.find(p => p.id === id);
+    const terms = product && rolloutTerms(product, state.daysPlayed, state.totalRevenueEver);
+    if (!terms?.ready || state.debt) return false;
+    const cost = express ? terms.expressCost : terms.cost;
+    if (state.money < cost) return false;
+    const duration = express ? terms.expressDays : terms.duration;
+    set({
+      money: state.money - cost,
+      shippedProducts: state.shippedProducts.map(p => p !== product ? p :
+        { ...p, rollout: { level: terms.level, day: state.daysPlayed, duration } }),
+    });
+    get().saveGame();
+    return true;
+  },
+
   setGameSpeed: (speed) => set({ gameSpeed: speed, isPaused: speed === 0 }),
   togglePause: () => set((state) => ({ isPaused: !state.isPaused, gameSpeed: state.gameSpeed || 1 })),
   setPolicy: (policy) => {
@@ -1210,13 +1346,12 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     // Combined bonuses (use slot bonuses primarily, fall back to room bonuses)
     const combinedBonuses = computeCombinedBonuses(roomBonuses, slotBonuses);
     
-    const projectResult = updateProjectsForDay(state, combinedBonuses, roomBonuses);
+    const projectResult = updateProjectsForDay(state, combinedBonuses, roomBonuses, newDate);
     const {
       updatedProjects,
       completedProjects,
-      revenue,
+      launches, revenue,
       reputationGain,
-      newUnlockedTypes,
       moraleDeltasByEmployee,
     } = projectResult;
 
@@ -1234,18 +1369,8 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       .map((type) => type.id);
     
     const newDaysPlayed = state.daysPlayed + 1;
-    const contractResult = updateContractsForDay(state.contracts, newDaysPlayed);
-    const launches = completedProjects.map((project) => ({
-      id: `product-${project.id}`,
-      name: project.name,
-      quality: project.quality,
-      launchRevenue: launchRevenue(project),
-      dailyRevenue: Math.max(
-        BALANCE.passiveIncome.minDailyRevenue,
-        Math.floor((project.quality * project.marketAppeal) / BALANCE.passiveIncome.qualityAppealDivisor),
-      ),
-      unlockedAt: newDate.toISOString(),
-    }));
+    const contractResult = updateContractsForDay(state.contracts, newDaysPlayed, state);
+    const catalog = growSubscriptions(state.shippedProducts, newDaysPlayed, state.competitors);
     const dailyChallengeProgress = {
       ...state.dailyChallengeProgress,
       ship_products: (state.dailyChallengeProgress.ship_products ?? 0) + launches.length,
@@ -1278,8 +1403,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       state.departures, newDaysPlayed, state.policy === 'crunch');
     const updatedEmployees = care.employees;
 
-    // Update unlocked project types (from both completed projects and research)
-    const updatedUnlockedTypes = [...state.unlockedProjectTypes, ...newUnlockedTypes, ...newUnlockedProjectTypes];
+    const updatedUnlockedTypes = [...state.unlockedProjectTypes, ...newUnlockedProjectTypes];
     const uniqueUnlockedTypes = Array.from(new Set(updatedUnlockedTypes));
     
     // Update unlocked technologies
@@ -1301,6 +1425,10 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       avgMorale,
       completedResearch: newlyCompletedResearch.length,
       madeResearchProgress: unlockedResearch.some((node, i) => node.progress > state.researchNodes[i].progress),
+    }, {
+      ...state, employees: updatedEmployees, projects: care.projects, contracts: contractResult.contracts,
+      researchNodes: unlockedResearch, money: Math.max(0, newMoney),
+      madeProjectProgress: updatedProjects.some(p => p.progress > (state.projects.find(old => old.id === p.id)?.progress ?? 0)),
     });
     const {
       challengeMoney,
@@ -1325,13 +1453,13 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     });
     
     // Company phase check (reputation from phase reward added to challengeRep below)
-    const newMoneyVal = Math.max(0, newMoney) + challengeMoney;
+    const settlement = settleCash(newMoney + challengeMoney, state.debt, totalRevenue + challengeMoney);
     const designBonus = state.founder?.origin === 'designer' ? 3 * completedProjects.length : 0;
     const labBonus = state.founder?.origin === 'academic' ? 3 * newlyCompletedResearch.length : 0;
     const repSoFar = state.reputation + reputationGain + challengeRep + designBonus;
     const phaseTransition = computePhaseTransition(
       state.companyPhase,
-      newMoneyVal,
+      state.totalRevenueEver + totalRevenue,
       repSoFar,
       updatedEmployees.length,
       state.totalProjectsCompleted,
@@ -1356,7 +1484,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       const project = completedProjects[i];
       const base = projectTypes.find(t => t.id === project.type)?.baseQuality ?? project.quality;
       const result = compete(normalizedCompetitors,
-        reviewLaunch(project, base, product.launchRevenue, state.totalProjectsCompleted + i));
+        reviewLaunch(project, base, product.launchRevenue, state.totalProjectsCompleted + i), product.demand);
       normalizedCompetitors = result.companies;
       const { reception } = result;
       const profile = rivals[reception.rival];
@@ -1367,20 +1495,28 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     });
     const newCompetitorNews = [...launchNews, ...competitorResult.news, ...state.competitorNews].slice(0, 20);
     // Use yesterday's launch count so an investor never steals the release celebration.
-    const pitch = incomingOffer(state.funding, state.fundingRound, newDaysPlayed, state.totalProjectsCompleted, rng);
+    const pitch = incomingOffer(state.funding, state.fundingRound, newDaysPlayed, state, rng);
+    const clientNews = contractResult.contracts.filter(c => c.closedOnDay === newDaysPlayed).map(c =>
+      c.status === 'completed' ? `${c.client} paid $${c.reward.toLocaleString()}` : `${c.client} · contract expired`);
     const dailyLog: DailyLog = {
       date: newDate.toISOString(),
       revenue: totalRevenue,
       expenses: dailyExpenses,
       projectsCompleted: completedProjects.length,
-      events: care.events,
+      events: [...care.events, ...clientNews,
+        ...(settlement.shortfall ? [`Outstanding payroll and rent · $${settlement.shortfall.toLocaleString()}`] : []),
+        ...(settlement.paid ? [`Debt repaid · $${settlement.paid.toLocaleString()}`] : []),
+      ],
     };
-    const isMonthlyRollover = newDate.getDate() === 1 && state.dailyLogs.length > 0;
+    // The first morning's bill closes the previous month. Keep the cash log
+    // chronological, but count each bill exactly once in operating results.
+    const isMonthlyRollover = financeResult.isFirstOfMonth;
     const monthlyReport = isMonthlyRollover
       ? {
-          date: state.dailyLogs[0].date,
+          date: state.currentDate.toISOString(),
+          billedOn: dailyLog.date,
           revenue: state.dailyLogs.reduce((sum, log) => sum + log.revenue, 0),
-          expenses: state.dailyLogs.reduce((sum, log) => sum + log.expenses, 0),
+          expenses: dailyExpenses,
           projectsCompleted: state.dailyLogs.reduce((sum, log) => sum + log.projectsCompleted, 0),
           events: state.dailyLogs.flatMap((log) => log.events),
         }
@@ -1393,8 +1529,8 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       departures: care.departures,
       isPaused: state.isPaused || care.pause,
       researchNodes: unlockedResearch,
-      employees: updatedEmployees,
-      money: Math.max(0, newMoney) + challengeMoney,
+      employees: settlement.shortfall ? updatedEmployees.map(e => ({ ...e, morale: Math.max(0, e.morale - 12) })) : updatedEmployees,
+      money: settlement.money, debt: settlement.debt,
       reputation: newReputation,
       researchPoints: state.researchPoints + labBonus,
       unlockedProjectTypes: uniqueUnlockedTypes,
@@ -1414,7 +1550,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       competitors: normalizedCompetitors,
       competitorNews: newCompetitorNews,
       contracts: contractResult.contracts,
-      shippedProducts: [...state.shippedProducts, ...newProducts],
+      shippedProducts: [...catalog, ...newProducts],
       funding: pitch ? { ...state.funding, offer: pitch } : state.funding,
       meetingOpen: state.meetingOpen || (!!pitch && state.funding.passes === 0),
       legacyPoints: state.legacyPoints + challengeLegacy,
@@ -1422,12 +1558,22 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       totalDailyChallengesCompleted: state.totalDailyChallengesCompleted + (dailyCompleted ? 1 : 0),
       totalWeeklyChallengesCompleted: state.totalWeeklyChallengesCompleted + (weeklyCompleted ? 1 : 0),
       revenueHistory: [...state.revenueHistory, totalRevenue].slice(-30),
+      subscriptionHistory: [...state.subscriptionHistory, financeResult.passiveIncome].slice(-garageSubscriptions.window),
       moraleHistory: [...state.moraleHistory, updatedEmployees.length > 0 ? updatedEmployees.reduce((s, e) => s + e.morale, 0) / updatedEmployees.length : 0].slice(-30),
       reputationHistory: [...state.reputationHistory, newReputation].slice(-30),
       dailyLogs,
-      monthlyReport,
+      lastReport: monthlyReport ?? state.lastReport,
+      monthlyReport: state.quietReports && !settlement.shortfall ? null : monthlyReport,
     });
     
+    for (const market of markets) {
+      if (state.totalRevenueEver < market.earned && state.totalRevenueEver + totalRevenue >= market.earned) {
+        showNotification(market.name + ' unlocked · Expand live products in Projects.', 'success');
+      }
+    }
+    if (state.funding.roadshowEnds === newDaysPlayed) showNotification('IPO tour complete. Review listing terms in The Valley.', 'success');
+    for (const message of clientNews) showNotification(message, contractResult.completedCount ? 'success' : 'warning');
+    if (settlement.shortfall) showNotification(`$${settlement.shortfall.toLocaleString()} in unpaid bills · Review cash flow at HQ`, 'error', 6500);
     if (designBonus) showNotification('Product designer · +' + designBonus + ' launch reputation', 'success');
     if (labBonus) showNotification('Lab researcher · +' + labBonus + ' research points', 'success');
     for (const node of unlockedResearch) {
@@ -1439,7 +1585,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     }
     // Show notification for completed projects
     if (completedProjects.length > 0) {
-      const projectNotifications = getProjectCompletionNotifications(completedProjects);
+      const projectNotifications = getProjectCompletionNotifications(completedProjects, launches.map(l => l.launchRevenue));
       projectNotifications.forEach((detail, index) => {
         const review = newProducts[index].reception;
         const founder = rivals[review.rival].founder;
@@ -1486,16 +1632,34 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     get().saveGame();
   },
 
-  resolveOffer: (accept) => {
-    const { funding, money, daysPlayed } = get();
+  resolveOffer: (decision) => {
+    const { funding, money, daysPlayed, fundingRound } = get();
+    if (funding.exit || funding.roadshowEnds || fundingRound === 'acquired' || fundingRound === 'ipo') return;
     const { offer } = funding;
-    if (!offer) return;
-    if (accept) {
+    if (decision === 'suspend' || decision === 'resume') {
+      const suspended = decision === 'suspend';
+      if (suspended === !!funding.suspended) return;
+      // Hold negotiated terms outside the live inbox. Toggling cannot reset
+      // a counteroffer, bypass the cooldown or generate a different investor.
+      set({
+        meetingOpen: false,
+        funding: {
+          ...funding, suspended, heldOffer: suspended ? offer ?? undefined : undefined,
+          offer: suspended ? null : funding.heldOffer ?? null,
+        },
+        ...(get().meetingOpen ? deferIncident(get()) : {}),
+      });
+      get().saveGame();
+      showNotification(suspended ? 'Offers paused. Resume any time in The Valley.' : 'Investment offers resumed.', 'info');
+      return;
+    }
+    if (!offer || funding.suspended) return;
+    if (decision) {
       const deals = [...funding.deals, { ...offer, day: daysPlayed }];
       set({
         fundingRound: offer.round, money: money + offer.cash, meetingOpen: false,
         ...deferIncident(get()),
-        funding: { deals, offer: null, nextDay: daysPlayed + 7, passes: 0 },
+        funding: { ...funding, deals, offer: null, nextDay: daysPlayed + 7, passes: 0 },
       });
       showNotification(`${roundNames[offer.round]} closed · +$${offer.cash.toLocaleString()} · ${ownership(deals).toFixed(1)}% retained`, 'success');
       playSound('levelup');
@@ -1506,12 +1670,37 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     get().saveGame();
   },
 
+  cancelRoadshow: () => {
+    const { funding } = get();
+    if (!funding.roadshowEnds || funding.exit) return;
+    set({ funding: { ...funding, roadshowEnds: undefined } });
+    get().saveGame();
+    showNotification('Listing canceled. Manage private offers in The Valley.', 'info');
+  },
+
+  takeCompanyPublic: () => {
+    const state = get();
+    const terms = exitTerms(state);
+    if (!terms.canList || state.activeEvent || state.meetingOpen) return false;
+    if (!state.funding.roadshowEnds) {
+      set({ funding: { ...state.funding, offer: null, heldOffer: undefined, roadshowEnds: terms.roadshowEnds } });
+      showNotification('Roadshow underway. Return to The Valley to approve your price after the tour.', 'success');
+    } else {
+      set(campaignExit(state, 'ipo'));
+      showNotification(`${state.companyName} went public · +$${terms.cash.toLocaleString()} · +100 Legacy`, 'success', 6000);
+      playSound('levelup');
+    }
+    get().saveGame();
+    return true;
+  },
+
   respondToReviews: (id, response) => {
     const state = get();
     const product = state.shippedProducts.find(p => p.id === id);
     const review = product?.reception;
-    const action = responses[response];
-    if (!review || review.response || state.money < action.cost) return;
+    if (!review || !product || review.response) return;
+    const action = responseTerms(product, response);
+    if (!action.income || state.money < action.cost) return;
     set({
       money: state.money - action.cost, reputation: state.reputation + action.rep,
       shippedProducts: state.shippedProducts.map(p => p !== product ? p :
@@ -1519,7 +1708,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     });
     get().syncStoryMilestones();
     get().saveGame();
-    showNotification(`${product.name} · +$${action.income}/day${action.rep ? ' · +3 rep' : ''}`, 'success');
+    showNotification(`${product.name} · +$${action.income}/day${action.rep ? ' · +' + action.rep + ' rep' : ''}`, 'success');
     playSound('success');
   },
 
@@ -1614,7 +1803,8 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     const state = get();
     const node = state.researchNodes.find(n => n.id === nodeId);
     if (!node || !node.unlocked || node.completed || node.progress > 0) return;
-    if (!researcherAvailable(state.employees) || state.money < node.cost) return;
+    const active = state.researchNodes.filter(n => n.progress > 0 && !n.completed).length;
+    if (active >= researchCount(state) || state.money < node.cost) return;
     set({
       money: state.money - node.cost,
       researchNodes: state.researchNodes.map(n => n === node ? { ...n, progress: 1 } : n),
@@ -1625,7 +1815,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
   boostResearch: (nodeId) => {
     const state = get();
     const node = state.researchNodes.find(n => n.id === nodeId);
-    if (!node || !researcherAvailable(state.employees)) return;
+    if (!node || !labSchedule(state).assignments.has(nodeId)) return;
     const amount = researchBoost(node, state.researchPoints);
     if (!amount) return;
     set({
@@ -1644,7 +1834,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
   completeResearch: (nodeId) => {
     const state = get();
     const node = state.researchNodes.find(n => n.id === nodeId);
-    if (!node) return;
+    if (!node || node.completed || !node.unlocked || node.progress < node.timeRequired) return;
     
     const technologies = Array.from(new Set([...state.unlockedTechnologies, nodeId]));
     const nodes = state.researchNodes.map(n => n === node ? { ...n, progress: n.timeRequired, completed: true } : n);
@@ -1735,10 +1925,12 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
 
   upgradeOfficeSize: () => {
     const state = get();
-    const next = officeLayouts[officeLayouts.findIndex(layout => layout.id === state.office.size) + 1];
-    if (!next || state.money < next.upgradeCost) return;
+    const terms = leaseTerms(state);
+    if (!terms?.eligible) return;
+    const { next } = terms;
     const grid = officeGridSizes[next.id];
     set({
+      leaseStart: state.daysPlayed,
       money: state.money - next.upgradeCost,
       office: {
         ...state.office,
@@ -2052,6 +2244,9 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     if (!choice || !availableToFounder(choice, state.founder?.origin) ||
         choiceIssue(choice.effects, state.money, state.researchPoints, state.employees.length)) return;
 
+    const capital = eventCapital(state, choice.effects);
+    if (!capital) return;
+
     const firedEmployeeId = choice.effects.fireEmployee && state.employees.length > 0
       ? state.employees[Math.floor(Math.random() * state.employees.length)].id
       : null;
@@ -2067,6 +2262,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
 
     set((current) => ({
       money: current.money + (choice.effects.money ?? 0),
+      ...capital,
       reputation: current.reputation + (choice.effects.reputation ?? 0),
       researchPoints: current.researchPoints + (choice.effects.researchPoints ?? 0),
       unlockedTechnologies: Array.from(new Set([
@@ -2185,19 +2381,8 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       state.contracts.some((candidate) => candidate.status === 'active')
     ) return false;
 
-    const skills = state.employees.filter(e => !e.career?.leaveUntil).reduce(
-      (totals, employee) => ({
-        development: totals.development + employee.skills.development,
-        research: totals.research + employee.skills.research,
-        creativity: totals.creativity + employee.skills.creativity,
-      }),
-      { development: 0, research: 0, creativity: 0 },
-    );
-    const meetsRequirements =
-      skills.development >= contract.requiredSkills.development &&
-      skills.research >= contract.requiredSkills.research &&
-      skills.creativity >= contract.requiredSkills.creativity;
-    if (!meetsRequirements) return false;
+    const { days } = contractStaffing(contract, state);
+    if (days > contract.deadline) return false;
 
     set({
       contracts: state.contracts.map((candidate) =>
@@ -2210,38 +2395,67 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     return true;
   },
 
+  withdrawContract: (contractId) => {
+    const state = get();
+    const contract = state.contracts.find(c => c.id === contractId && c.status === 'active');
+    if (!contract) return false;
+    const remaining = contract.deadline - (state.daysPlayed - (contract.acceptedOnDay ?? state.daysPlayed));
+    if (contractStaffing(contract, state).days <= remaining) return false;
+    const closed = state.contracts.map(c => c === contract
+      ? { ...c, status: 'failed' as const, closedOnDay: state.daysPlayed } : c);
+    set({ contracts: refreshContracts(closed, state.daysPlayed, state.totalContractsCompleted) });
+    get().saveGame();
+    return true;
+  },
+
   addLegacyPoints: (amount) => set((state) => ({ legacyPoints: state.legacyPoints + amount })),
   
   prestigeReset: () => {
     const state = get();
-    const legacyGain = Math.floor(
-      (state.totalProjectsCompleted * 2) +
-      (state.daysPlayed * 0.5) +
-      (state.totalRevenueEver / 50000) +
-      founderLegacy(state.totalRevenueEver, state.funding.deals)
-    );
-    const newPrestige = state.prestigeLevel + 1;
-    const newLegacy = state.legacyPoints + legacyGain;
-    const bonusMultiplier = 1 + newPrestige * 0.1;
+    const next = prestigePreview(state);
+    if (next.reason || state.activeEvent || state.meetingOpen) return false;
+    if (!backupRun(state)) {
+      showNotification('Unable to save a recovery copy. Your company is still active.', 'error');
+      return false;
+    }
     get().initializeGame(state.companyName, state.founder);
     set({
-      prestigeLevel: newPrestige,
-      legacyPoints: newLegacy,
-      money: Math.floor(100000 * bonusMultiplier),
+      prestigeLevel: next.level, legacyPoints: next.legacy, money: next.cash,
       unlockedAchievements: state.unlockedAchievements,
-      dailyChallenge: generateDailyChallenge(0),
-      weeklyChallenge: generateWeeklyChallenge(0),
     });
-    get().saveGame();
-    showNotification(`🔄 Prestige! +${legacyGain} Legacy. New run with ${Math.floor((bonusMultiplier - 1) * 100)}% cash bonus.`, 'success', 6000);
+    try {
+      get().saveGame();
+    } catch {
+      set(state);
+      showNotification('Unable to save New Game+. Your original company is still active.', 'error');
+      return false;
+    }
+    showNotification(`New Game+ · +${next.gain} Legacy · $${next.cash.toLocaleString()} starting cash`, 'success', 6000);
+    return true;
   },
-  
+
+  restorePreviousRun: () => {
+    const state = get();
+    if (state.activeEvent || state.meetingOpen) return false;
+    if (!swapPreviousRun(state)) {
+      set(state);
+      showNotification('Could not restore the previous run. Your current company is still active.', 'error');
+      return false;
+    }
+    set({ isPaused: true });
+    showNotification('Previous run restored and paused. You can switch back in Milestones.', 'success');
+    return true;
+  },
+
   saveGame: () => {
     const state = get();
     const saveData = {
+      officeTravel: state.officeTravel.save(),
       companyName: state.companyName,
       founder: state.founder,
       money: state.money,
+      debt: state.debt, bridgeUsed: state.bridgeUsed, leaseStart: state.leaseStart, daySeconds: state.daySeconds,
+      lastReport: state.lastReport, quietReports: state.quietReports,
       reputation: state.reputation,
       researchPoints: state.researchPoints,
       currentDate: state.currentDate.toISOString(),
@@ -2279,6 +2493,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       totalRevenueEver: state.totalRevenueEver,
       competitors: state.competitors,
       revenueHistory: state.revenueHistory,
+      subscriptionHistory: state.subscriptionHistory,
       moraleHistory: state.moraleHistory,
       reputationHistory: state.reputationHistory,
       competitorNews: state.competitorNews,
@@ -2307,8 +2522,13 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       
       set({
         founder,
+        officeTravel: travelSession(data.officeTravel),
         companyName: companyNameFrom(data.companyName) || defaultCompanyName,
         money: data.money,
+        debt: Math.max(0, data.debt ?? 0), bridgeUsed: !!data.bridgeUsed,
+        leaseStart: Math.max(0, Math.min(daysPlayed, data.leaseStart ?? 0)),
+        daySeconds: data.daySeconds === 24 ? 24 : 1,
+        lastReport: restoreReport(data.lastReport ?? data.monthlyReport, data.dailyLogs?.[0]), quietReports: !!data.quietReports,
         reputation: data.reputation,
         researchPoints: Math.max(0, data.researchPoints ?? 0),
         currentDate: new Date(data.currentDate),
@@ -2316,7 +2536,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
         employees: data.employees ?? [],
         departures: data.departures ?? [],
         projects: data.projects ?? [],
-        researchNodes: unlockResearch(data.researchNodes ?? initialResearchNodes, data.unlockedTechnologies ?? []),
+        ...restoreResearch(data.researchNodes ?? [], data.unlockedTechnologies ?? [], data.unlockedProjectTypes ?? []),
         office: {
           level: officeOrder.indexOf(size) + 1,
           size,
@@ -2336,8 +2556,6 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
           ], size),
         },
         policy: data.policy || 'balanced',
-        unlockedTechnologies: data.unlockedTechnologies ?? [],
-        unlockedProjectTypes: data.unlockedProjectTypes ?? ['chatbot-basic'],
         eventHistory: data.eventHistory ?? [],
         eventLog: restoreDecisions(data.eventLog, daysPlayed),
         nextEventDay: data.nextEventDay ?? 5,
@@ -2345,7 +2563,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
           hasPlayableChoice(event, { founder, money: data.money, researchPoints: data.researchPoints, employees: data.employees ?? [] })) ?? null,
         totalProjectsCompleted: data.totalProjectsCompleted ?? 0,
         shippedProducts: data.shippedProducts ?? [],
-        contracts: data.contracts ?? getInitialContracts(),
+        contracts: refreshContracts(data.contracts ?? getInitialContracts(), daysPlayed, data.totalContractsCompleted ?? 0),
         fundingRound: data.fundingRound ?? 'none',
         funding: data.funding ?? initialFunding(),
         meetingOpen: false,
@@ -2368,13 +2586,16 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
         projectsCompletedThisDay: data.projectsCompletedThisDay ?? 0,
         competitors: data.competitors ?? initialCompetitors,
         revenueHistory: data.revenueHistory ?? [],
+        // Older saves mix sales and client payments. Only credit verified subscription receipts.
+        subscriptionHistory: Array.isArray(data.subscriptionHistory)
+          ? data.subscriptionHistory.slice(-garageSubscriptions.window).map((n: number) => Number.isFinite(n) ? n : 0) : [],
         moraleHistory: data.moraleHistory ?? [],
         reputationHistory: data.reputationHistory ?? [],
         competitorNews: data.competitorNews ?? [],
         unlockedAchievements: data.unlockedAchievements ?? [],
         triggeredStoryMilestones: data.triggeredStoryMilestones ?? [],
         dailyLogs: data.dailyLogs ?? [],
-        monthlyReport: data.monthlyReport ?? null,
+        monthlyReport: restoreReport(data.monthlyReport, data.dailyLogs?.[0]),
         activeStoryMilestone: storyMilestones.find(m => m.id === data.activeStoryId) ?? null,
       });
 
@@ -2405,8 +2626,10 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
   initializeGame: (name, profile) => {
     set({
       founder: profile ? { ...founderFrom(profile), journal: [] } : null,
+      officeTravel: travelSession(),
       companyName: companyNameFrom(name) || defaultCompanyName,
       money: 100000,
+      debt: 0, bridgeUsed: false, leaseStart: 0, daySeconds: get().daySeconds, lastReport: null, quietReports: false,
       reputation: 0,
       researchPoints: 0,
       currentDate: initialDate,
@@ -2461,6 +2684,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       revenueThisDay: 0,
       projectsCompletedThisDay: 0,
       revenueHistory: [],
+      subscriptionHistory: [],
       moraleHistory: [],
       reputationHistory: [],
       competitorNews: [],
@@ -2484,10 +2708,12 @@ if (import.meta.hot?.data) {
   import.meta.hot.accept();
   const snapshot = import.meta.hot.data.companyState as HotStateSnapshot | undefined;
   if (retainedStore || snapshot) {
+    const travel = useGameStore.getState().officeTravel?.save();
     refreshHotStore(useGameStore, createGameState, snapshot);
     const restored = useGameStore.getState();
     // Refresh executable catalog definitions by ID after dependency edits.
     useGameStore.setState({
+      officeTravel: travelSession(travel),
       activeEvent: restored.activeEvent
         ? gameEvents.find((event) => event.id === restored.activeEvent?.id) ?? restored.activeEvent
         : null,

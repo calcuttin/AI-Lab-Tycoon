@@ -3,19 +3,38 @@ import { subscribeToNotifications, type NotificationPayload } from '../systems/f
 
 interface Notification extends NotificationPayload {
   id: string;
+  count?: number;
+}
+
+function addNotification(current: Notification[], next: Notification) {
+  if (!next.challenge) return [...current, next];
+  const prior = current.find(n => n.challenge === next.challenge);
+  if (!prior) return [...current, next];
+  const count = (prior.count ?? 1) + 1;
+  const reward = (prior.reward ?? 0) + (next.reward ?? 0);
+  const message = `${count} ${next.challenge} challenges · +$${reward.toLocaleString()}`;
+  return current.map(n => n === prior ? { ...next, count, reward, message } : n);
 }
 
 export default function NotificationToast() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
 
   useEffect(() => {
-    return subscribeToNotifications((notification) => {
-      setNotifications((prev) => [...prev, notification]);
-
-      window.setTimeout(() => {
-        setNotifications((prev) => prev.filter((entry) => entry.id !== notification.id));
-      }, notification.duration ?? 3000);
+    // At fast speed several game days can pass before one toast expires.
+    const timers = new Map<string, number>();
+    const unsubscribe = subscribeToNotifications(notification => {
+      setNotifications(prev => addNotification(prev, notification));
+      const key = notification.challenge ?? notification.id;
+      window.clearTimeout(timers.get(key));
+      timers.set(key, window.setTimeout(() => {
+        setNotifications(prev => prev.filter(entry => entry.id !== notification.id));
+        timers.delete(key);
+      }, notification.duration ?? 3000));
     });
+    return () => {
+      unsubscribe();
+      timers.forEach(timer => window.clearTimeout(timer));
+    };
   }, []);
 
   if (notifications.length === 0) return null;
@@ -25,7 +44,7 @@ export default function NotificationToast() {
       className="fixed bottom-4 right-4 z-[400] space-y-2 pointer-events-none"
       style={{ fontFamily: 'var(--font-pixel)' }}
       aria-live="polite"
-      aria-atomic="true"
+      aria-atomic="false"
     >
       {notifications.map((notif) => {
         const colors = {
@@ -39,7 +58,7 @@ export default function NotificationToast() {
 
         return (
           <div
-            key={notif.id}
+            key={notif.challenge ?? notif.id}
             className="px-5 py-3 rounded-lg relative overflow-hidden"
             role={notif.type === 'error' ? 'alert' : 'status'}
             style={{

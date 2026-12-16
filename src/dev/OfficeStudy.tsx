@@ -6,6 +6,7 @@ import { eastTenant } from "../data/fifthFloor";
 import { officeTours } from "../scene/officeTours";
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { calculateTotalEffects, getLayoutById, getUpgradesForSlot, companyLayouts, type OfficeSizeId } from '../data/officeLayouts';
+import { journeyLabel } from "../scene/routines";
 import { createOfficeScene, type JourneyStatus, type OfficeSceneController } from '../scene/createOfficeScene';
 import { widths } from '../data/floorPlan';
 import { officeSites } from '../data/officeSites';
@@ -210,10 +211,10 @@ export default function OfficeStudy() {
           const name=j.riders ? ridingTogether(j.riders,employees)
             : employees.find(e=>e.id===j.id)?.name;
           const hostName=employees.find(e=>e.id===j.host)?.name;
-          const route=j.outside && j.phase!==j.outside ? j.outside : j.shuttle ? "Shuttle to "+j.to : j.from ? j.from+" → "+j.to : j.to;
+          const {route,phase}=journeyLabel(j);
           return <button key={j.id} aria-pressed={tracking===j.id || !!tracking && !!j.riders?.includes(tracking)}
             title={j.meeting?"Team review · "+name:hostName ? "Visiting "+hostName : "Follow "+name} onClick={()=>follow(j.id)}>
-            <b>{name}</b> {route} · {j.phase}</button>;
+            <b>{name}</b> {route} · {phase}</button>;
         })}
       </div>
     </div>}

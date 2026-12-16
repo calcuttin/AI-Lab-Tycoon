@@ -1,3 +1,4 @@
+import { employeePortraitKey } from "../data/staffPortraits";
 import { useEffect, useRef, useState } from "react";
 import type { Employee } from "../store/gameStore";
 import type { conversationView } from "../scene/conversationView";
@@ -8,7 +9,8 @@ export default function ConversationPortrait({ person, day }: { person: Employee
   const [failed, setFailed] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<ReturnType<typeof conversationView> | null>(null);
-  const { id, portrait } = person;
+  const { id } = person;
+  const portrait = employeePortraitKey(person);
   const latest = useRef({ person, day });
   useEffect(() => {
     latest.current = { person, day };
