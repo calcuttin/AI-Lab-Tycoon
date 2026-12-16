@@ -1,6 +1,6 @@
 import type { GameState, ShippedProduct } from './gameStore';
 
-export type Applied = { productId: string; progress: number };
+export type Applied = { productId: string; progress: number; leadId?: string };
 export const studyCost = 8;
 export const studyWork = 36;
 export function refinementIncome(level = 0) {
@@ -13,7 +13,8 @@ export function nextIncome(product: ShippedProduct) {
 export function restoreApplied(saved: Applied | undefined, products: ShippedProduct[]) {
   if (saved && products.some(p => p.id === saved.productId) && Number.isFinite(saved.progress) &&
       saved.progress >= 0 && saved.progress < studyWork) {
-    return { productId: saved.productId, progress: saved.progress };
+    return { productId: saved.productId, progress: saved.progress,
+      leadId: typeof saved.leadId === 'string' ? saved.leadId : undefined };
   }
   return null;
 }

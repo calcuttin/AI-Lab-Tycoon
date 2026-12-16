@@ -97,3 +97,22 @@ it('tracks new work across milestones and reloads without treating a reward as s
   expect(game().setStrategy(16, 'growth')).toBe(false);
   expect(objectiveFor(game())?.threshold).toBe(20);
 });
+
+it('rotates applied work between projects and keeps the lead across a reload with coverage on leave', () => {
+  const second = { ...staff, id: 'second', skills: { ...staff.skills, research: 4 } };
+  store.setState({ employees: [staff, second], founder: null,
+    researchNodes: game().researchNodes.map(n => ({ ...n, completed: true, progress: n.timeRequired })) });
+  const lead = () => labSchedule(game()).assignments.get('applied')?.person.id;
+  expect(game().startRefinement('a')).toBe(true);
+  expect(lead()).toBe(staff.id);
+  store.setState({ applied: { ...game().applied!, progress: studyWork - .1 } });
+  game().advanceDay();
+  expect(game().startRefinement('b')).toBe(true);
+  expect(lead()).toBe(second.id);
+  expect(game().loadGame()).toBe(true);
+  expect(lead()).toBe(second.id);
+  store.setState({ employees: [staff, { ...second, career: { leaveUntil: 220 } }] });
+  expect(lead()).toBe(staff.id);
+  store.setState({ employees: [staff, second] });
+  expect(lead()).toBe(second.id);
+});

@@ -1856,7 +1856,10 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     if (state.applied || state.researchPoints < studyCost || !researchCount(state) ||
         !state.researchNodes.length || state.researchNodes.some(n => !n.completed) ||
         !state.shippedProducts.some(p => p.id === productId)) return false;
-    set({ applied: { productId, progress: 0 }, researchPoints: state.researchPoints - studyCost });
+    const turn = state.shippedProducts.reduce((n, product) => n + (product.refinements ?? 0), 0);
+    const lead = labSchedule(state, 0, 'applied', turn).assignments.get('applied');
+    if (!lead) return false;
+    set({ applied: { productId, progress: 0, leadId: lead.person.id }, researchPoints: state.researchPoints - studyCost });
     get().saveGame();
     return true;
   },

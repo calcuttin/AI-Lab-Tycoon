@@ -213,7 +213,7 @@ export default function ProjectsPanel({ navigate }: { navigate?: (view: View) =>
                 <small>Launched {new Date(product.unlockedAt).toLocaleDateString("en-US")}
                   {product.quality != null && ` · ${product.quality.toFixed(1)}/10 quality`}
                   {product.launchRevenue != null && ` · $${product.launchRevenue.toLocaleString()} at launch`}
-                  {!!product.refinements && ` · ${product.refinements} lab improvements`}
+                  {!!product.refinements && ` · ${product.refinements} lab improvement${product.refinements === 1 ? "" : "s"}`}
                   {product.customers != null && ` · ${product.customers.toLocaleString()} subscribers`}
                 </small>
               </div>

@@ -93,6 +93,7 @@ export function AppliedLab({ lead, rate }: { lead?: string; rate: number }) {
   const products = shippedProducts.slice().reverse();
   const product = products.find(p => p.id === (applied?.productId ?? choice)) ?? products[0];
   if (!product) return null;
+  const days = applied && rate ? Math.ceil((studyWork - applied.progress) / rate) : 0;
   return <section className="expansion-box" aria-label="Applied research">
     <div className="expansion-row">
       <div><span className="eyebrow">Applied research</span><h2>{applied ? 'Refining ' + product.name : 'Improve a live product'}</h2></div>
@@ -100,7 +101,7 @@ export function AppliedLab({ lead, rate }: { lead?: string; rate: number }) {
     </div>
     {applied ? <>
       <progress aria-label="Refinement progress" value={applied.progress} max={studyWork} />
-      <p>{lead && rate ? lead + ' · ~' + Math.ceil((studyWork - applied.progress) / rate) + ' days left' : 'Paused until a researcher returns.'}</p>
+      <p>{lead && rate ? lead + ' · ~' + days + (days === 1 ? ' day left' : ' days left') : 'Paused until a researcher returns.'}</p>
     </> : <>
       <p>Each refinement takes {studyWork} lab units. Improvements last permanently, with smaller gains on repeat work.</p>
       <div className="expansion-row">

@@ -28,7 +28,7 @@ export function effectiveBonus(total: number) {
 
 type LabAssignment = { person: Employee; rate: number; share: number };
 
-export function labSchedule(state: Company, bonus = 0, proposedStudyId?: string) {
+export function labSchedule(state: Company, bonus = 0, proposedStudyId?: string, refinementTurn = 0) {
   const roster = contributors(state).filter(e => !e.career?.leaveUntil);
   const builds = staffedProjects(state.projects, roster);
   const building = new Map<string, number>();
@@ -43,7 +43,17 @@ export function labSchedule(state: Company, bonus = 0, proposedStudyId?: string)
     Number(building.has(a.id)) - Number(building.has(b.id)) || b.skills.research - a.skills.research);
   const funded = state.researchNodes.filter(n => n.unlocked && !n.completed &&
     (n.progress > 0 || n.id === proposedStudyId)).map(n => n.id);
-  if (state.applied || proposedStudyId === 'applied') funded.push('applied');
+  if (state.applied || proposedStudyId === 'applied') {
+    // Rotate between refinements, never in the middle of one. Use the usual
+    // available specialist as cover during leave or after a resignation.
+    if (!funded.length && researchers.length) {
+      const rested = researchers.filter(e => (e.life?.energy ?? 85) >= 40 && !building.has(e.id));
+      const pool = rested.length ? rested : researchers;
+      const lead = researchers.find(e => e.id === state.applied?.leadId) ?? pool[refinementTurn % pool.length];
+      researchers.unshift(...researchers.splice(researchers.indexOf(lead), 1));
+    }
+    funded.push('applied');
+  }
   const studyByPerson = new Map(researchers.slice(0, funded.length).map((e, i) => [e.id, funded[i]]));
   const activeContract = state.contracts?.find(c => c.status === 'active');
   const architecture = state.unlockedTechnologies?.includes('neural-architecture') ?? false;
