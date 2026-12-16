@@ -413,10 +413,14 @@ export const officeLayouts: OfficeLayout[] = [
   },
 ];
 
+export function officeName(size: OfficeSizeId, companyName: string) {
+  return size === 'building' ? companyName + ' Tower' : getLayoutById(size)!.name;
+}
+
 // Keep static lease IDs and save data independent of the player's branding.
 export function companyLayouts(companyName: string) {
   return officeLayouts.map(layout => layout.id === "building"
-    ? { ...layout, name: companyName + " Tower" }
+    ? { ...layout, name: officeName(layout.id, companyName) }
     : layout);
 }
 

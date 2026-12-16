@@ -604,3 +604,37 @@ it("shows final dilution after a counteroffer and retains it in The Valley", () 
   expect(container.textContent).toContain("83.7% founder stake");
   expect(container.textContent).toContain("$50,000 for 7%");
 });
+
+it("offers a unique name for a repeat product and prevents a manual collision before charging", () => {
+  const game = useGameStore.getState;
+  useGameStore.setState({ employees: [employee], money: 5000,
+    shippedProducts: [{ id: "first", name: "Basic Chatbot", type: "chatbot-basic", dailyRevenue: 90, unlockedAt: "2024-01-10" }] });
+  act(() => root.render(<ProjectsPanel />));
+  click("New project");
+  click("Basic Chatbot");
+  click("Alex Chen");
+  expect(container.querySelector<HTMLInputElement>("#project-name")?.placeholder).toBe("Basic Chatbot 2");
+  expect(button("Start project").disabled).toBe(false);
+  typeField("#project-name", " basic   CHATBOT ");
+  expect(button("Start project").disabled).toBe(true);
+  click("Start project");
+  expect(game().money).toBe(5000);
+  expect(game().projects).toHaveLength(0);
+  click("Use basic CHATBOT 2");
+  click("Start project");
+  expect(game().money).toBe(3000);
+  expect(game().projects[0].name).toBe("basic CHATBOT 2");
+});
+
+it("uses the current office for both a hiring story and grouped recaps after reloading", () => {
+  const game = useGameStore.getState;
+  useGameStore.setState({ office: { ...game().office, size: "half", level: 4 },
+    employees: Array.from({ length: 10 }, (_, index) => ({ ...employee, id: String(index) })) });
+  act(() => root.render(<StoryNotification />));
+  expect(container.textContent).toContain("fourth hire has arrived at West Wing");
+  game().saveGame();
+  act(() => { expect(game().loadGame()).toBe(true); });
+  expect(container.textContent).toContain("Ten employees at West Wing");
+  expect(container.textContent).toContain("other half of the floor");
+  expect(container.textContent).not.toContain("need a real office");
+});

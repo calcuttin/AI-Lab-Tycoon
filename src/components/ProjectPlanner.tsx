@@ -1,3 +1,4 @@
+import { cleanProductName, suggestProductName } from "../store/productNames";
 import { PayrollWarning } from './CompanyOperations';
 import { contributors, founderId } from "../data/contributors";
 import EmployeePortrait from "./EmployeePortrait";
@@ -77,7 +78,11 @@ export default function ProjectPlanner({ onClose, onStarted }: { onClose: () => 
   );
   const type = projectTypes.find((t) => t.id === selectedType);
   const validIds = teamIds.filter((id) => available.some((e) => e.id === id));
+  const enteredName = cleanProductName(name);
+  const suggestion = suggestProductName(enteredName || type?.name || "", [...products, ...projects]);
+  const duplicate = !!enteredName && enteredName !== suggestion;
   const canStart =
+    !duplicate &&
     !!type &&
     money >= type.baseCost &&
     validIds.length >= type.minTeamSize &&
@@ -85,7 +90,7 @@ export default function ProjectPlanner({ onClose, onStarted }: { onClose: () => 
   const options = type ? scopes.map((option) => {
     const project: Project = {
       id: "preview",
-      name: name.trim() || type.name,
+      name: enteredName || suggestion,
       type: type.id,
       complexity: type.complexity,
       progress: 0,
@@ -118,9 +123,8 @@ export default function ProjectPlanner({ onClose, onStarted }: { onClose: () => 
         !state.projects.some((p) => p.team.includes(id)),
     );
     if (!state.unlockedProjectTypes.includes(type.id) || team.length < type.minTeamSize ||
-        team.length > type.maxTeamSize || !state.spendMoney(type.baseCost))
-      return;
-    state.addProject({ ...draft, id: crypto.randomUUID(), team });
+        team.length > type.maxTeamSize) return;
+    if (!state.addProject({ ...draft, id: crypto.randomUUID(), team }, type.baseCost)) return;
     onClose();
     onStarted?.();
     showNotification(
@@ -171,8 +175,14 @@ export default function ProjectPlanner({ onClose, onStarted }: { onClose: () => 
               value={name}
               maxLength={80}
               onChange={(e) => setName(e.target.value)}
-              placeholder={type.name}
+              placeholder={enteredName ? type.name : suggestion}
+              aria-invalid={duplicate}
+              aria-describedby={duplicate ? "project-name-error" : undefined}
             />
+            {duplicate && <div className="name-conflict" id="project-name-error" role="alert">
+              <span>That name is already in use. Choose a different name or use this one.</span>
+              <Button onClick={() => setName(suggestion)}>Use {suggestion}</Button>
+            </div>}
             <span className="eyebrow">
               02 / ASSEMBLE THE TEAM · {validIds.length} /{" "}
               {type.maxTeamSize}
@@ -237,7 +247,7 @@ export default function ProjectPlanner({ onClose, onStarted }: { onClose: () => 
             )}
             <PayrollWarning spend={type.baseCost} />
             <p className="muted">
-              {money < type.baseCost
+              {duplicate ? "Resolve the name conflict to start this project." : money < type.baseCost
                 ? `You need $${(type.baseCost - money).toLocaleString()} more to fund this project.`
                 : canStart ? "Estimates change with morale, policies and team size." : `Assign at least ${type.minTeamSize} ${type.minTeamSize === 1 ? "person" : "people"}. Work progresses while the simulation is running.`}
             </p>

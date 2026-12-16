@@ -11,6 +11,7 @@ import { useGameStore } from '../src/store/gameStore';
 import { leaseTerms, financeForecast } from '../src/store/operations';
 import { exitTerms } from '../src/store/investors';
 import { rolloutTerms } from '../src/store/demand';
+import { suggestProductName } from '../src/store/productNames';
 import { minimumStaff } from '../src/store/labSchedule';
 
 const game = useGameStore.getState;
@@ -77,11 +78,12 @@ function play(seed, funded, origin, approach) {
       t.baseCost+reserve<=s.money && !s.projects.some(p=>p.type===t.id));
     // Launch a second chatbot while waiting for the first study, then prioritize new lines.
     const t=candidates.find(t=>!s.shippedProducts.some(p=>p.type===t.id)) ?? (s.shippedProducts.length<2 ? candidates[0] : null);
-    if(!t || !s.spendMoney(t.baseCost))return;
+    if(!t)return;
+    const name=suggestProductName(t.name,[...s.shippedProducts,...s.projects]);
     const polished=!cautious && day>40;
     const team=staff.sort((a,b)=>Number(a.role==='researcher')-Number(b.role==='researcher')).slice(0,Math.min(t.maxTeamSize,t.minTeamSize+(day>=40?1:0)));
-    game().addProject({id:'day-'+day,name:t.name,type:t.id,team:team.map(e=>e.id),progress:0,
-      maxProgress:Math.round(t.baseTime*(polished?1.4:1)),quality:Math.min(10,t.baseQuality+Number(polished)),marketAppeal:t.marketAppeal,complexity:t.complexity});
+    expect(s.addProject({id:'day-'+day,name,type:t.id,team:team.map(e=>e.id),progress:0,
+      maxProgress:Math.round(t.baseTime*(polished?1.4:1)),quality:Math.min(10,t.baseQuality+Number(polished)),marketAppeal:t.marketAppeal,complexity:t.complexity},t.baseCost)).toBe(true);
   }
   function replaceDepartures(){
     // Reassign an available teammate through the same action as Projects.
@@ -252,9 +254,8 @@ function baylight(funded) {
   function build(type,name,team,scope) {
     const t=projectTypes.find(t=>t.id===type);
     expect(game().unlockedProjectTypes).toContain(type);
-    expect(game().spendMoney(t.baseCost)).toBe(true);
-    game().addProject({id:type,name,type,team,progress:0,maxProgress:Math.round(t.baseTime*scope),
-      quality:t.baseQuality+(scope>1?1:-1),marketAppeal:t.marketAppeal,complexity:t.complexity});
+    expect(game().addProject({id:type,name,type,team,progress:0,maxProgress:Math.round(t.baseTime*scope),
+      quality:t.baseQuality+(scope>1?1:-1),marketAppeal:t.marketAppeal,complexity:t.complexity},t.baseCost)).toBe(true);
   }
   game().decideChapter(0,'independent');
   build('chatbot-basic','CounterTalk',[founderId],1.4);

@@ -1,3 +1,4 @@
+import { officeStory } from "../store/storyMilestones";
 import CharacterPortrait from "./CharacterPortrait";
 import { RivalReply, Stars } from "./ValleyNews";
 import { useEffect } from "react";
@@ -25,7 +26,9 @@ function AdditionalStories({ stories }: { stories?: StoryMilestone[] }) {
 }
 
 export default function StoryNotification() {
-  const milestone = useGameStore((s) => s.activeStoryMilestone);
+  const active = useGameStore((s) => s.activeStoryMilestone);
+  const size = useGameStore((s) => s.office.size);
+  const company = useGameStore((s) => s.companyName);
   const product = useGameStore((s) => s.shippedProducts[0]);
   const sync = useGameStore((s) => s.syncStoryMilestones);
   const dismiss = useGameStore((s) => s.dismissStoryMilestone);
@@ -39,7 +42,9 @@ export default function StoryNotification() {
   useEffect(() => {
     sync();
   }, [money, reputation, employees, projects, research, sync]);
-  if (!milestone) return null;
+  if (!active) return null;
+  const milestone = officeStory(active, size, company);
+  const recaps = active.additional?.map(story => officeStory(story, size, company));
   if (milestone.id === "first-ship" && product) {
     return (
       <Modal title="First launch" onClose={dismiss}>
@@ -60,7 +65,7 @@ export default function StoryNotification() {
             {product.quality != null && <div><dt>Quality</dt><dd>{product.quality.toFixed(1)}/10</dd></div>}
           </dl>
           {product.reception && <p>Earned {product.reception.shareGain.toFixed(2)} market share points. Follow up in Projects.</p>}
-          <AdditionalStories stories={milestone.additional} />
+          <AdditionalStories stories={recaps} />
           <Button variant="primary" icon="arrow" onClick={dismiss}>Back to building</Button>
         </div>
       </Modal>
@@ -86,7 +91,7 @@ export default function StoryNotification() {
             <blockquote>“{milestone.characterDialogue.text}”</blockquote>
           </div>
         )}
-        <AdditionalStories stories={milestone.additional} />
+        <AdditionalStories stories={recaps} />
         <Button variant="primary" icon="arrow" onClick={dismiss}>
           Back to building
         </Button>

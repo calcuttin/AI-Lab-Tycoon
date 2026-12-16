@@ -1,3 +1,4 @@
+import { officeName, type OfficeSizeId } from '../data/officeLayouts';
 import { storyMilestones, type StoryMilestone } from '../data/characters';
 import type { GameState } from './gameStore';
 
@@ -62,4 +63,30 @@ export function collectStoryMilestones(state: GameState) {
     triggeredStoryMilestones: next.triggeredStoryMilestones,
     activeStoryMilestone: { ...primary, additional: pending.filter(m => m.id !== primary.id) },
   };
+}
+
+// Resolve the setting at display time, including recaps restored from an older save.
+const teamDialogue: Record<OfficeSizeId, string> = {
+  hacker_den: "I put the one-on-one schedule on the garage door. Please tell me nobody needs to open it.",
+  house: "I booked the kitchen for reviews. We have until the kettle boils.",
+  small: "I reserved ten slots in the coworking phone booth. Apparently the other startups use it too.",
+  half: "I sent the seating chart to the other half of the floor. Their CEO would like a window seat.",
+  medium: "We have a whole floor and everyone still wants to meet in the kitchen.",
+  large: "Three floors, ten calendars. I’ve started doing one-on-ones in the elevator.",
+  building: "I gave everyone a floor number. We still have two floors left for plants.",
+  campus: "I put the one-on-ones on the shuttle route. Nobody has to find a meeting room.",
+};
+
+export function officeStory(story: StoryMilestone, size: OfficeSizeId, company: string): StoryMilestone {
+  const place = officeName(size, company);
+  switch (story.id) {
+    case 'first-hire': return { ...story, description: `Your fourth hire has arrived at ${place}. Jared has a welcome committee of one.` };
+    case 'five-employees': return { ...story, description: `Five employees at ${place}. Someone just scheduled your first all-hands.` };
+    case 'first-research': return { ...story, description: `Your first research breakthrough at ${place}. The team saved the results in a folder called “final_for_real”.` };
+    case 'ten-employees': return {
+      ...story, description: `Ten employees at ${place}. Jared is booking a check-in with everyone.`,
+      characterDialogue: { characterId: 'jared', text: teamDialogue[size] },
+    };
+    default: return story;
+  }
 }

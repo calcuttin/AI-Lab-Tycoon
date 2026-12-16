@@ -93,7 +93,7 @@ export const gameEvents: GameEvent[] = [
     id: 'pool-all-nighter',
     title: 'Poolside All-Nighter',
     description:
-      "The team was supposed to ship tonight. Instead they moved the stand-up into the incubator pool. Laptops are on pool floats. Someone is pair-programming from a flamingo. Jared brought towels and a risk assessment.",
+      "The team was supposed to ship tonight. Instead Erik invited everyone over for a stand-up in his pool. Laptops are on pool floats. Someone is pair-programming from a flamingo. Jared brought towels and a risk assessment.",
     probability: 0.12,
     triggerCondition: (state) =>
       (isEarlyStage(state) || isMidStage(state)) && getEmployeeCount(state) >= 3,
@@ -992,9 +992,9 @@ export const gameEvents: GameEvent[] = [
   },
   {
     id: 'first-lease',
-    title: 'Your First Real Lease',
+    title: 'The Coworking Renewal',
     description:
-      "You're moving from the founder garage into the incubator house. The landlord wants a longer lease and a security deposit.",
+      "Sunset Works wants a longer commitment on your suite. The new agreement includes a security deposit and a surprising number of clauses about kombucha.",
     probability: 0.09,
     triggerCondition: (state) => getOfficeSize(state) === 'small' && !hasSeenEvent(state, 'first-lease'),
     choices: [
@@ -1022,7 +1022,7 @@ export const gameEvents: GameEvent[] = [
     id: 'it-closet',
     title: 'The Server Closet',
     description:
-      'Your incubator house has a cramped IT closet. It hums ominously at night.',
+      'The shared IT closet at Sunset Works hums loudly enough to wake the startup next door. They claim they were brainstorming.',
     probability: 0.1,
     triggerCondition: (state) => getOfficeSize(state) === 'small' && !hasSeenEvent(state, 'it-closet'),
     choices: [
@@ -1044,13 +1044,13 @@ export const gameEvents: GameEvent[] = [
     id: 'ops-manager',
     title: 'Operations Are Getting Real',
     description:
-      "Jared wants to hire an ops manager now that you're mid-size.",
+      "A full floor at Garden Loft means someone has to manage deliveries, repairs and the thermostat treaty. Jared found an operations firm.",
     probability: 0.08,
     triggerCondition: (state) => getOfficeSize(state) === 'medium' && !hasSeenEvent(state, 'ops-manager'),
     choices: [
       {
         id: 'hire',
-        label: 'Hire Ops Manager',
+        label: 'Contract the operations firm',
         description: 'Professionalize the chaos',
         effects: { money: -20000, reputation: 8 },
       },
@@ -1088,7 +1088,7 @@ export const gameEvents: GameEvent[] = [
     id: 'enterprise-request',
     title: 'Enterprise Feature Request',
     description:
-      "A Fortune 500 wants enterprise features now that you're in a large office.",
+      "A Fortune 500 buyer toured Skyline Floors. They want enterprise features before their next visit.",
     probability: 0.09,
     triggerCondition: (state) => getOfficeSize(state) === 'large' && getTotalProjectsCompleted(state) >= 3,
     choices: [
@@ -1110,13 +1110,13 @@ export const gameEvents: GameEvent[] = [
     id: 'compliance-team',
     title: 'Compliance Team Onboarding',
     description:
-      "New regulations require a compliance team. Welcome to the big leagues.",
+      "Each team at Skyline Floors uses a different filing system. A compliance firm offers to get your records in order.",
     probability: 0.08,
     triggerCondition: (state) => getOfficeSize(state) === 'large' && getReputation(state) >= 35,
     choices: [
       {
         id: 'hire',
-        label: 'Hire Compliance',
+        label: 'Retain a compliance firm',
         description: 'Play it safe',
         effects: { money: -30000, reputation: 15 },
       },

@@ -1,3 +1,4 @@
+import { officeName } from "./officeLayouts";
 import { workspaceFor, type Workspace } from "./workspace";
 import { companyNameFrom } from './company';
 import { staffPortraitIds, type StaffPortraitId } from './staffPortraits';
@@ -196,7 +197,8 @@ export function founderChapter(s: Company) {
       ],
     };
     default: return {
-      text: 'A documentary crew is rebuilding the garage. ' + (fifth.choice === 'staff' ? 'Your staff delegate' : 'Your first guest customer') +
+      text: 'A documentary crew arrives at ' + officeName(s.office.size, s.companyName) +
+        (s.office.size === 'hacker_den' ? ' to film your original workbench. ' : ' with a replica of your first garage workbench. ') + (fifth.choice === 'staff' ? 'Your staff delegate' : 'Your first guest customer') +
         ' hands you the original key. “' + name + ', what do you want people to remember about ' + s.companyName + '?”',
       choices: [
         choice('school', 'Give the keys to the next generation', { reputation: 20, researchPoints: 15 }, 'Friends from ' + f.network + ' open a workshop in your name. On its first day a kid asks why the old server has a cup holder.'),

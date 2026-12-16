@@ -335,7 +335,7 @@ export const storyMilestones: StoryMilestone[] = [
   {
     id: 'first-research',
     title: 'R&D Begins',
-    description: 'Your first research breakthrough. The enterprise era starts in a garage, but you have air conditioning.',
+    description: 'Your team has finished its first research study.',
     triggerCondition: { type: 'research', value: 1 },
     characterDialogue: {
       characterId: 'gilfoyle',
@@ -367,7 +367,7 @@ export const storyMilestones: StoryMilestone[] = [
   {
     id: 'ten-employees',
     title: 'Growing Fast',
-    description: 'Ten employees! You need a real office now.',
+    description: 'Ten employees! The team calendar has become a full-time job.',
     triggerCondition: { type: 'employees', value: 10 },
     characterDialogue: {
       characterId: 'jared',

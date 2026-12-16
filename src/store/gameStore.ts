@@ -1,3 +1,4 @@
+import { cleanProductName, restoreProductNames, suggestProductName } from './productNames';
 import { labSchedule, researchCount } from './labSchedule';
 import { launchProjection, productSales, growSubscriptions, markets, rolloutTerms } from './demand';
 import { salesGoal, leaseTerms, recurringIncome, settleCash, bridgeTerms, garageSubscriptions } from './operations';
@@ -851,7 +852,7 @@ export interface GameState {
   addReputation: (amount: number) => void;
   addEmployee: (employee: Employee) => void;
   removeEmployee: (id: string) => void;
-  addProject: (project: Project) => void;
+  addProject: (project: Project, cost?: number) => boolean;
   updateProject: (id: string, updates: Partial<Project>) => void;
   startResearch: (nodeId: string) => void;
   boostResearch: (nodeId: string) => void;
@@ -1797,13 +1798,24 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     get().saveGame();
   },
 
-  addProject: (project) => {
-    set((state) => ({ projects: [...state.projects, project] }));
+  addProject: (project, cost = 0) => {
+    const { projects, shippedProducts, money } = get();
+    const name = cleanProductName(project.name);
+    if (!name || name !== suggestProductName(name, [...projects, ...shippedProducts]) ||
+        !Number.isFinite(cost) || cost < 0 || cost > money) return false;
+    set({ money: money - cost, projects: [...projects, { ...project, name }] });
     get().saveGame();
+    return true;
   },
 
   updateProject: (id, updates) => {
-    set((state) => ({ projects: state.projects.map(p => p.id === id ? { ...p, ...updates } : p) }));
+    const { projects, shippedProducts } = get();
+    if ('name' in updates) {
+      const name = cleanProductName(updates.name ?? '');
+      if (!name || name !== suggestProductName(name, [...projects.filter(p => p.id !== id), ...shippedProducts])) return;
+      updates = { ...updates, name };
+    }
+    set({ projects: projects.map(p => p.id === id ? { ...p, ...updates } : p) });
     get().saveGame();
   },
 
@@ -2539,7 +2551,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
         conversationId: null,
         employees: data.employees ?? [],
         departures: data.departures ?? [],
-        projects: data.projects ?? [],
+        ...restoreProductNames(data.shippedProducts ?? [], data.projects ?? []),
         ...restoreResearch(data.researchNodes ?? [], data.unlockedTechnologies ?? [], data.unlockedProjectTypes ?? []),
         office: {
           level: officeOrder.indexOf(size) + 1,
@@ -2566,7 +2578,6 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
         activeEvent: gameEvents.find(event => event.id === data.activeEventId &&
           hasPlayableChoice(event, { founder, money: data.money, researchPoints: data.researchPoints, employees: data.employees ?? [] })) ?? null,
         totalProjectsCompleted: data.totalProjectsCompleted ?? 0,
-        shippedProducts: data.shippedProducts ?? [],
         contracts: refreshContracts(data.contracts ?? getInitialContracts(), daysPlayed, data.totalContractsCompleted ?? 0),
         fundingRound: data.fundingRound ?? 'none',
         funding: data.funding ?? initialFunding(),
