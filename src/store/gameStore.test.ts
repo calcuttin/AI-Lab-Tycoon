@@ -37,6 +37,27 @@ describe('gameStore', () => {
     expect(isAchievementUnlocked('100k', useGameStore.getState())).toBe(true);
   });
 
+  it('settles cash and reputation chains once, even when a milestone was already open', () => {
+    const game = useGameStore.getState;
+    useGameStore.setState({ money: 495_000, reputation: 20, totalProjectsCompleted: 3 });
+    game().syncStoryMilestones();
+    expect(game().money).toBe(500_000);
+    expect(game().reputation).toBe(25);
+    expect(game().activeStoryMilestone?.id).toBe('first-ship');
+    expect(game().activeStoryMilestone?.additional?.map(m => m.title))
+      .toEqual(expect.arrayContaining(['Rising Star', 'Going Viral', 'Serious Money']));
+    useGameStore.setState({ reputation: 50 });
+    game().syncStoryMilestones();
+    game().saveGame();
+    expect(game().loadGame()).toBe(true);
+    expect(game().money).toBe(510_000);
+    expect(game().activeStoryMilestone?.additional?.map(m => m.title)).toContain('Industry Player');
+    game().dismissStoryMilestone();
+    game().syncStoryMilestones();
+    expect(game().activeStoryMilestone).toBeNull();
+    expect(game().money).toBe(510_000);
+  });
+
   it('keeps the player’s company name through moves, renames, saves and prestige', () => {
     const game = useGameStore.getState;
     game().initializeGame('  Lime   Street  ');

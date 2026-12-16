@@ -29,3 +29,37 @@ export function findNextStoryMilestone(state: GameState): StoryMilestone | null 
   }
   return null;
 }
+
+export function restoreStory(id: unknown, additionalIds: unknown) {
+  const primary = storyMilestones.find(m => m.id === id);
+  if (!primary) return null;
+  const additional = storyMilestones.filter(m =>
+    m !== primary && Array.isArray(additionalIds) && additionalIds.includes(m.id));
+  return { ...primary, additional };
+}
+
+// Resolve reward-triggered milestones before publishing a single store update.
+// Older saves can have a launch open with its reputation milestone still pending.
+export function collectStoryMilestones(state: GameState) {
+  const next = { ...state, triggeredStoryMilestones: [...state.triggeredStoryMilestones] };
+  const pending: StoryMilestone[] = [];
+  let story = findNextStoryMilestone(next);
+  if (!story) return null;
+  while (story) {
+    pending.push(story);
+    next.triggeredStoryMilestones.push(story.id);
+    next.money += story.reward?.money ?? 0;
+    next.reputation += story.reward?.reputation ?? 0;
+    story = findNextStoryMilestone(next);
+  }
+  const active = state.activeStoryMilestone;
+  if (active) pending.unshift(active, ...active.additional ?? []);
+  // Keep the launch review, sales and product stats at the top of the recap.
+  const primary = pending.find(m => m.id === 'first-ship') ?? pending[0];
+  return {
+    money: next.money,
+    reputation: next.reputation,
+    triggeredStoryMilestones: next.triggeredStoryMilestones,
+    activeStoryMilestone: { ...primary, additional: pending.filter(m => m.id !== primary.id) },
+  };
+}

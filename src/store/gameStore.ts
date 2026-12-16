@@ -42,7 +42,7 @@ import {
   type CombinedBonuses,
   type OfficeRoom,
 } from './bonuses';
-import { evaluateStoryTrigger, findNextStoryMilestone } from './storyMilestones';
+import { evaluateStoryTrigger, collectStoryMilestones, restoreStory } from './storyMilestones';
 
 export {
   calculateUpgradeBonuses,
@@ -837,7 +837,7 @@ export interface GameState {
   competitorNews: CompetitorNewsItem[];
   unlockedAchievements: string[];
   triggeredStoryMilestones: string[];
-  activeStoryMilestone: StoryMilestone | null;
+  activeStoryMilestone: (StoryMilestone & { additional?: StoryMilestone[] }) | null;
   dailyLogs: DailyLog[];
   monthlyReport: MonthlyReport | null;
 
@@ -874,7 +874,6 @@ export interface GameState {
   triggerEvent: (event: GameEvent) => void;
   handleEventChoice: (eventId: string, choiceId: string) => void;
   unlockAchievement: (achievementId: string) => boolean;
-  claimStoryMilestone: (milestoneId: string, money: number, reputation: number) => boolean;
   syncStoryMilestones: () => void;
   dismissStoryMilestone: () => void;
   dismissMonthlyReport: () => void;
@@ -2301,34 +2300,15 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     return true;
   },
 
-  claimStoryMilestone: (milestoneId, money, reputation) => {
-    if (get().triggeredStoryMilestones.includes(milestoneId)) return false;
-    set((current) => ({
-      triggeredStoryMilestones: [...current.triggeredStoryMilestones, milestoneId],
-      money: current.money + money,
-      reputation: current.reputation + reputation,
-    }));
-    return true;
-  },
-
   syncStoryMilestones: () => {
     const state = get();
-    if (state.activeStoryMilestone || state.activeEvent) return;
-    const milestone = findNextStoryMilestone(state);
-    if (!milestone) return;
-    const claimed = get().claimStoryMilestone(
-      milestone.id,
-      milestone.reward?.money ?? 0,
-      milestone.reward?.reputation ?? 0,
-    );
-    if (claimed) {
-      set({ activeStoryMilestone: milestone });
-    }
+    if (state.activeEvent) return;
+    const update = collectStoryMilestones(state);
+    if (update) set(update);
   },
 
   dismissStoryMilestone: () => {
     set({ activeStoryMilestone: null, ...deferIncident(get()) });
-    get().syncStoryMilestones();
     get().saveGame();
   },
 
@@ -2514,6 +2494,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       unlockedAchievements: state.unlockedAchievements,
       triggeredStoryMilestones: state.triggeredStoryMilestones,
       activeStoryId: state.activeStoryMilestone?.id ?? null,
+      additionalStoryIds: state.activeStoryMilestone?.additional?.map(m => m.id),
       dailyLogs: state.dailyLogs,
       monthlyReport: state.monthlyReport,
       version: '1.2',
@@ -2608,7 +2589,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
         triggeredStoryMilestones: data.triggeredStoryMilestones ?? [],
         dailyLogs: data.dailyLogs ?? [],
         monthlyReport: restoreReport(data.monthlyReport, data.dailyLogs?.[0]),
-        activeStoryMilestone: storyMilestones.find(m => m.id === data.activeStoryId) ?? null,
+        activeStoryMilestone: restoreStory(data.activeStoryId, data.additionalStoryIds),
       });
 
       const loadedState = get();
@@ -2729,9 +2710,8 @@ if (import.meta.hot?.data) {
       activeEvent: restored.activeEvent
         ? gameEvents.find((event) => event.id === restored.activeEvent?.id) ?? restored.activeEvent
         : null,
-      activeStoryMilestone: restored.activeStoryMilestone
-        ? storyMilestones.find((milestone) => milestone.id === restored.activeStoryMilestone?.id) ?? restored.activeStoryMilestone
-        : null,
+      activeStoryMilestone: restoreStory(restored.activeStoryMilestone?.id,
+        restored.activeStoryMilestone?.additional?.map(m => m.id)),
     });
   }
   import.meta.hot.dispose((data) => {

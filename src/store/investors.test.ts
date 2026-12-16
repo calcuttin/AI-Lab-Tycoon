@@ -20,6 +20,9 @@ function campus() {
     totalProjectsCompleted: shippedProducts.length, shippedProducts, daysPlayed: 800,
     office: { ...game().office, size: 'campus', level: 8 },
   });
+  // Settle the eight launches before measuring cash from a financing decision.
+  game().syncStoryMilestones();
+  game().dismissStoryMilestone();
 }
 
 beforeEach(() => {

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useGameStore, calculateUpgradeBonuses, researcherAvailable, type GameState } from '../store/gameStore';
 import { companyLayouts } from '../data/officeLayouts';
+import { contributors } from '../data/contributors';
+import { staffedProjects } from '../store/labSchedule';
 import { bridgeTerms, financeForecast, garageSubscriptions, leaseTerms } from '../store/operations';
 import { Button, Modal } from './ui/Primitives';
 import './operations.css';
@@ -8,9 +10,20 @@ import './operations.css';
 const money = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 
 function garageAdvice(state: GameState, daily: number) {
-  if (!state.shippedProducts.length) return 'Ship your first product to start earning subscriptions.';
   if (daily >= garageSubscriptions.daily) return null;
-  if (state.unlockedProjectTypes.length > 1) return 'Launch a different product line to reach more subscribers.';
+  const launched = new Set(state.shippedProducts.map(p => p.type));
+  const newLines = state.projects.filter(p => !launched.has(p.type));
+  if (newLines.length) {
+    const active = staffedProjects(newLines, contributors(state))[0];
+    const project = active ?? newLines[0];
+    const percent = Math.floor(100 * project.progress / project.maxProgress);
+    return active
+      ? `${project.name} is ${percent}% complete. Finish it to start earning subscriptions from this line.`
+      : `${project.name} is on hold at ${percent}%. Check staffing in Projects to resume work.`;
+  }
+  if (!launched.size) return 'Ship your first product to start earning subscriptions.';
+  if (state.unlockedProjectTypes.some(type => !launched.has(type))) return 'Launch a different product line to reach more subscribers.';
+  if (state.unlockedProjectTypes.length > 1) return 'Grow your existing subscriptions in Projects or unlock another product line in Research.';
   if (!researcherAvailable(state.employees, state.founder)) {
     return state.employees.some(e => e.role === 'researcher')
       ? 'Your researcher can work on Transformer Basics when they return from leave.'

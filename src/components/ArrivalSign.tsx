@@ -65,13 +65,17 @@ export default function ArrivalSign({ video, move, opening, portrait }: Props) {
       sign.style.clipPath = mask
         ? `polygon(0 ${mask[0]}%,${mask[1]}% ${mask[2]}%,100% ${mask[3]}%,100% 100%,0 100%)` : "";
     };
-    // Match the poster immediately, then use presented frame timestamps, even
-    // on a paused seek. Older browsers sample playback time once per repaint.
+    // A callback queued before a chapter jump can arrive after seeked in
+    // WebKit. A paused film has no subsequent frame to correct the sign.
     const sync = () => draw(Math.floor(movie.currentTime * 24 + .0001));
     sync();
     let callback = 0;
     const presented: VideoFrameRequestCallback = (_, metadata) => {
-      draw(Math.round(metadata.mediaTime * 24));
+      if (movie.paused || movie.seeking || Math.abs(metadata.mediaTime - movie.currentTime) > 2 / 24) {
+        sync();
+      } else {
+        draw(Math.round(metadata.mediaTime * 24));
+      }
       callback = movie.requestVideoFrameCallback(presented);
     };
     const animate = () => {
@@ -81,10 +85,11 @@ export default function ArrivalSign({ video, move, opening, portrait }: Props) {
     const native = typeof movie.requestVideoFrameCallback === "function";
     if (native) callback = movie.requestVideoFrameCallback(presented);
     else movie.addEventListener("play", animate);
-    movie.addEventListener("seeked", sync);
+    const align = ["pause", "seeking", "seeked"];
+    for (const event of align) movie.addEventListener(event, sync);
     return () => {
       observer?.disconnect();
-      movie.removeEventListener("seeked", sync);
+      for (const event of align) movie.removeEventListener(event, sync);
       if (native) movie.cancelVideoFrameCallback(callback);
       else {
         movie.removeEventListener("play", animate);

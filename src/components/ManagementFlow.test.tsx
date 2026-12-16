@@ -271,6 +271,27 @@ describe("management workflows", () => {
     expect(navigate).toHaveBeenCalledWith("projects");
   });
 
+  it("keeps a launch and its reputation milestone together across a reload and one dismissal", () => {
+    const game = useGameStore.getState;
+    useGameStore.setState({ totalProjectsCompleted: 1, reputation: 20,
+      shippedProducts: [{ id: "first", name: "Sundial", type: "chatbot-basic",
+        launchCustomers: 100, customers: 100, dailyRevenue: 100, launchDay: 12, unlockedAt: "2024-01-12" }] });
+    act(() => root.render(<StoryNotification />));
+    expect(container.textContent).toContain("Sundial is live!");
+    expect(container.querySelector("summary")?.textContent).toBe("Rising Star");
+    expect(game().reputation).toBe(25);
+    game().saveGame();
+    act(() => { expect(game().loadGame()).toBe(true); });
+    expect(container.querySelectorAll("dialog")).toHaveLength(1);
+    expect(container.querySelector("summary")?.textContent).toBe("Rising Star");
+    expect(game().reputation).toBe(25);
+    click("Back to building");
+    expect(container.querySelector("dialog")).toBeNull();
+    act(() => { expect(game().loadGame()).toBe(true); });
+    expect(game().activeStoryMilestone).toBeNull();
+    expect(game().reputation).toBe(25);
+  });
+
   it("ships even with low skills and persists the launch figures and reward once", () => {
     const junior = {
       ...employee, skills: { research: 4, development: 1, creativity: 3, management: 2 },

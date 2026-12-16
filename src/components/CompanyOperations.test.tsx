@@ -104,6 +104,16 @@ it('guides a solo garage founder from a first launch to a second product line',(
   expect(host.textContent).toContain('Finish Transformer Basics');
   act(()=>store.setState({unlockedProjectTypes:['chatbot-basic','voice-ai']}));
   expect(host.textContent).toContain('Launch a different product line');
+  const voice = {id:'v',name:'Sundial Voice',type:'voice-ai',complexity:'medium' as const,
+    progress:79,maxProgress:100,quality:3,marketAppeal:6,team:['founder','sam']};
+  act(()=>store.setState({projects:[voice]}));
+  expect(host.textContent).toContain('Sundial Voice is on hold at 79%');
+  act(()=>store.setState({employees:[{id:'sam',name:'Sam',role:'engineer',salary:8000,morale:80,
+    traits:[],skills:{research:2,development:5,creativity:4,management:2}}]}));
+  expect(host.textContent).toContain('Sundial Voice is 79% complete');
+  expect(host.textContent).not.toContain('Launch a different product line');
+  act(()=>store.setState({shippedProducts:[{...game().shippedProducts[0],dailyRevenue:340,customers:340}]}));
+  expect(host.textContent).not.toContain('Sundial Voice');
 });
 
 it('starts an accelerated market rollout and shows its remaining days',()=>{

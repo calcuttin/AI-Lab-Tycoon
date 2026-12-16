@@ -3,8 +3,26 @@ import { RivalReply, Stars } from "./ValleyNews";
 import { useEffect } from "react";
 import { useGameStore } from "../store/gameStore";
 import LaunchArt from "./LaunchArt";
-import { getCharacter } from "../data/characters";
+import { getCharacter, type StoryMilestone } from "../data/characters";
 import { Modal, Badge, Button } from "./ui/Primitives";
+
+function rewardText({ reward }: StoryMilestone) {
+  return [
+    reward?.money && `+$${reward.money.toLocaleString()}`,
+    reward?.reputation && `+${reward.reputation} REP`,
+  ].filter(Boolean).join(" · ");
+}
+
+function AdditionalStories({ stories }: { stories?: StoryMilestone[] }) {
+  return stories?.map(story => {
+    const dialogue = story.characterDialogue;
+    return <details className="story-recap" key={story.id}>
+      <summary>{story.title}{story.reward && ` · ${rewardText(story)}`}</summary>
+      <p>{story.description}</p>
+      {dialogue && <blockquote>{getCharacter(dialogue.characterId)?.name} “{dialogue.text}”</blockquote>}
+    </details>;
+  });
+}
 
 export default function StoryNotification() {
   const milestone = useGameStore((s) => s.activeStoryMilestone);
@@ -42,6 +60,7 @@ export default function StoryNotification() {
             {product.quality != null && <div><dt>Quality</dt><dd>{product.quality.toFixed(1)}/10</dd></div>}
           </dl>
           {product.reception && <p>Earned {product.reception.shareGain.toFixed(2)} market share points. Follow up in Projects.</p>}
+          <AdditionalStories stories={milestone.additional} />
           <Button variant="primary" icon="arrow" onClick={dismiss}>Back to building</Button>
         </div>
       </Modal>
@@ -53,7 +72,7 @@ export default function StoryNotification() {
   return (
     <Modal title={milestone.title} onClose={dismiss}>
       <div className="modal-body">
-        <Badge tone="amber">A CHAPTER IN YOUR ORIGIN STORY</Badge>
+        <Badge tone="amber">A CHAPTER IN YOUR ORIGIN STORY{milestone.reward && ` · ${rewardText(milestone)}`}</Badge>
         <p style={{ marginTop: 20 }}>{milestone.description}</p>
         {character && milestone.characterDialogue && (
           <div className="mentor-card" style={{ margin: "20px 0" }}>
@@ -67,6 +86,7 @@ export default function StoryNotification() {
             <blockquote>“{milestone.characterDialogue.text}”</blockquote>
           </div>
         )}
+        <AdditionalStories stories={milestone.additional} />
         <Button variant="primary" icon="arrow" onClick={dismiss}>
           Back to building
         </Button>

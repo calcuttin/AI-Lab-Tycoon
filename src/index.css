@@ -307,7 +307,10 @@ button svg {
   right: 0;
   top: 36px;
   z-index: 60;
-  width: 165px;
+  width: min(232px, 100vw - 32px);
+  max-height: calc(100dvh - 84px);
+  overflow-y: auto;
+  grid-template-columns: minmax(0, 1fr);
   background: #282f28;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -315,6 +318,10 @@ button svg {
   display: grid;
   gap: 4px;
   box-shadow: 0 12px 36px #0005;
+}
+.game-menu > .ui-button {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .app-main {
   padding: 27px 28px 36px;
@@ -2061,6 +2068,16 @@ button svg {
 .launch-checklist .ui-progress { margin: 18px 0 7px; }
 .launch-checklist p { font-size: 12px; color: #c9dbb0; }
 .launch-report { text-align: center; }
+.story-recap {
+  margin: 8px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  text-align: left;
+  font-size: 13px;
+}
+.story-recap summary { color: var(--accent); cursor: pointer; font-weight: 600; }
+.story-recap blockquote { margin: 8px 0 0; line-height: 1.5; }
 .launch-report .launch-art { border-radius: 8px; margin-bottom: 20px; }
 .launch-report h3 { font-size: 28px; letter-spacing: -.04em; font-weight: 650; margin: 8px 0; overflow-wrap: anywhere; }
 .launch-stats { display: flex; justify-content: space-evenly; gap: 10px; flex-wrap: wrap; margin: 20px 0; }

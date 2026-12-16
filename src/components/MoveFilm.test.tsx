@@ -79,6 +79,34 @@ it.each([false, true])("clips the garage sign under the roof and clears the door
   expect(sign.style.visibility).toBe("hidden");
 });
 
+it("keeps the brand on the paused garage door when a late video frame arrives after seeking", () => {
+  let present: VideoFrameRequestCallback;
+  const prototype = HTMLVideoElement.prototype;
+  const original = Object.getOwnPropertyDescriptors(prototype);
+  Object.assign(prototype, {
+    requestVideoFrameCallback(fn: VideoFrameRequestCallback) { present = fn; return 1; },
+    cancelVideoFrameCallback() {},
+  });
+  try {
+    act(() => root.render(<OpeningFilm variant="founding" muted onMute={vi.fn()} onFinish={vi.fn()} />));
+    const sign = host.querySelector<HTMLElement>(".arrival-sign__face")!;
+    seek(5);
+    const door = sign.style.transform;
+    expect(door).toMatch(/^matrix3d/);
+    present!(0, { mediaTime: 4.25 } as VideoFrameCallbackMetadata);
+    expect(sign.style.transform).toBe(door);
+    seek(6.75);
+    present!(0, { mediaTime: 5 } as VideoFrameCallbackMetadata);
+    expect(sign.style.visibility).toBe("hidden");
+  } finally {
+    act(() => root.render(null));
+    for (const key of ["requestVideoFrameCallback", "cancelVideoFrameCallback"] as const) {
+      if (original[key]) Object.defineProperty(prototype, key, original[key]);
+      else Reflect.deleteProperty(prototype, key);
+    }
+  }
+});
+
 it("only offers arrival replays up to the current lease", () => {
   const replay = vi.fn();
   act(() => root.render(<OfficeJourney size="half" launches={0} deals={0} wins={0}
