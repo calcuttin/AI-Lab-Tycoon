@@ -47,3 +47,10 @@
 .rollout-options { display: flex; flex-wrap: wrap; gap: .5rem; }
 .rollout progress { accent-color: #c1e59c; }
 .payroll-warning { border-inline-start: 3px solid #e9ab6e; padding: .6rem .85rem; background: #362c22; color: #f4cca5; font-size: .9rem; line-height: 1.45; }
+.sales-goal {
+  flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .85rem;
+  border-top: 1px solid #ffffff18; padding: .5rem 0 .15rem; font-variant-numeric: tabular-nums;
+}
+.sales-goal progress { flex: 1 1 6rem; height: .45rem; accent-color: #c1e59c; }
+.sales-goal button { color: #d0ecab; overflow-wrap: anywhere; text-align: left; cursor: pointer; }
+.sales-goal button:hover { text-decoration: underline; }

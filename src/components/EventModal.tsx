@@ -1,3 +1,4 @@
+import { premiumCoffee } from "../data/officeLayouts";
 import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { eventCapital, exitTerms, ownership } from "../store/investors";
@@ -46,7 +47,9 @@ function Incident({ event }: { event: GameEvent }) {
   const teamSize = useGameStore(s => s.employees.length);
   const day = useGameStore(s => s.daysPlayed);
   const company = useGameStore(s => s.companyName);
-  const size = useGameStore(s => s.office.size);
+  const office = useGameStore(s => s.office);
+  const size = office.size;
+  const coffee = event.id === "coffee-crisis" ? premiumCoffee(office) : undefined;
   const capital = useGameStore(useShallow(s => event.choices.map(c => {
     if (!c.effects.capital) return undefined;
     const result = eventCapital(s, c.effects);
@@ -98,7 +101,8 @@ function Incident({ event }: { event: GameEvent }) {
               const sale = choice.effects.capital === "sell";
               if (!availableToFounder(choice, origin) || (confirmSale && !sale)) return null;
               if (capital[i] === null && !sale) return null;
-              const issue = choiceIssue(choice.effects, cash, points, teamSize);
+              const premium = choice.id === "premium" && coffee !== undefined;
+              const issue = premium && !coffee ? "Needs an empty amenity slot." : choiceIssue(choice.effects, cash, points, teamSize);
               return (
                 <button className="choice-card" key={choice.id} disabled={!!issue || capital[i] === null}
                   onClick={() => {
@@ -108,7 +112,7 @@ function Incident({ event }: { event: GameEvent }) {
                   {choice.origin && <small className="specialty-label">{backgrounds[choice.origin].title} option</small>}
                   <strong>{confirmSale ? "Confirm sale of all shares" : choice.label}</strong>
                   {confirmSale ? <small>Ownership goes to 0%. You give up the IPO and future rounds for this run.</small>
-                    : choice.description && <small>{choice.description}</small>}
+                    : premium && coffee ? <small>{coffee.detail}</small> : choice.description && <small>{choice.description}</small>}
                   {capital[i] && <small>{capital[i]}</small>}
                   {sale && capital[i] === null && <small className="loss">The bid must cover outstanding debt.</small>}
                   <Consequences effects={choice.effects} teamSize={teamSize} />

@@ -726,20 +726,20 @@ export const gameEvents: GameEvent[] = [
     id: 'coffee-crisis',
     title: 'Coffee Machine Broke',
     description:
-      "The coffee machine is dead. Productivity has dropped 50%. Jared is distributing herbal tea, but no one is happy.",
+      "The team’s trusty brewer is dead. Someone opened a support ticket with the kettle.",
     probability: 0.15,
     triggerCondition: (state) => getEmployeeCount(state) >= 3,
     choices: [
       {
         id: 'premium',
         label: 'Buy Premium Machine',
-        description: 'Invest in morale',
+        description: 'Install or upgrade a Coffee Corner.',
         effects: { money: -2000, boostMorale: 20 },
       },
       {
         id: 'basic',
-        label: 'Basic Replacement',
-        description: "It's just coffee",
+        label: 'Repair the brewer',
+        description: 'Keep the current setup. No office upgrades.',
         effects: { money: -500 },
       },
       {

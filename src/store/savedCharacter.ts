@@ -37,7 +37,7 @@ export function savedCharacter(person: Employee): Employee {
     },
     career: career && {
       ...fields(career, 'dispute', 'leaveUntil', 'level', 'promotedAt', 'reviewed', 'rested',
-        'lastConflict', 'lastAsk', 'strain', 'grievance'),
+        'lastOpportunity', 'lastConflict', 'lastAsk', 'strain', 'grievance'),
       request: career.request && fields(career.request, 'kind', 'opened', 'due', 'line', 'peerId', 'answer', 'reason'),
       response: career.response && fields(career.response, 'day', 'text'),
     },

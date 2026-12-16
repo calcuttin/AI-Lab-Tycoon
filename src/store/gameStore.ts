@@ -1,6 +1,6 @@
 import { labSchedule, researchCount } from './labSchedule';
 import { launchProjection, productSales, growSubscriptions, markets, rolloutTerms } from './demand';
-import { leaseTerms, recurringIncome, settleCash, bridgeTerms, garageSubscriptions } from './operations';
+import { salesGoal, leaseTerms, recurringIncome, settleCash, bridgeTerms, garageSubscriptions } from './operations';
 import { travelSession } from "./officeTravel";
 import { workspaceFor, type Workspace } from "../data/workspace";
 import { contributors, founderId } from "../data/contributors";
@@ -22,7 +22,7 @@ import type { EventGameState, GameEvent } from '../data/events';
 import { companyPhases, type CompanyPhaseId } from '../data/milestones';
 import { generateDailyChallenge, generateWeeklyChallenge, type Challenge, type ChallengeGoalType } from '../data/challenges';
 import { type RoomTypeId, getRoomTypeById, officeGridSizes, type RoomEffects } from '../data/roomTypes';
-import { officeLayouts, officeOrder, type InstalledUpgrade, type OfficeSizeId, getUpgradeById, getLayoutById } from '../data/officeLayouts';
+import { premiumCoffee, officeLayouts, officeOrder, type InstalledUpgrade, type OfficeSizeId, getUpgradeById, getLayoutById } from '../data/officeLayouts';
 import { defaultDesign, type OfficeDesign } from '../data/officeStyles';
 import { corePieces, isCore, type Piece, type FloorPlans } from '../data/floorPlan';
 import { inspectPlan } from '../data/walkGrid';
@@ -1499,6 +1499,13 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     const pitch = incomingOffer(state.funding, state.fundingRound, newDaysPlayed, state, rng);
     const clientNews = contractResult.contracts.filter(c => c.closedOnDay === newDaysPlayed).map(c =>
       c.status === 'completed' ? `${c.client} paid $${c.reward.toLocaleString()}` : `${c.client} · contract expired`);
+    const goal = salesGoal(state.office.size, state.totalRevenueEver);
+    if (goal && goal.step < goal.count && state.totalRevenueEver + totalRevenue >= goal.target) {
+      const milestone = '$' + goal.target.toLocaleString('en-US') + ' in lifetime sales and contracts';
+      clientNews.push(milestone);
+      // Market unlocks already have their own notification.
+      if (!goal.market) showNotification(milestone, 'success');
+    }
     const dailyLog: DailyLog = {
       date: newDate.toISOString(),
       revenue: totalRevenue,
@@ -2248,6 +2255,9 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     const capital = eventCapital(state, choice.effects);
     if (!capital) return;
 
+    const coffee = eventId === 'coffee-crisis' && choiceId === 'premium' ? premiumCoffee(state.office) : undefined;
+    if (coffee === null) return;
+
     const firedEmployeeId = choice.effects.fireEmployee && state.employees.length > 0
       ? state.employees[Math.floor(Math.random() * state.employees.length)].id
       : null;
@@ -2264,6 +2274,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     set((current) => ({
       money: current.money + (choice.effects.money ?? 0),
       ...capital,
+      office: coffee ? { ...current.office, installedUpgrades: coffee.installedUpgrades } : current.office,
       reputation: current.reputation + (choice.effects.reputation ?? 0),
       researchPoints: current.researchPoints + (choice.effects.researchPoints ?? 0),
       unlockedTechnologies: Array.from(new Set([
@@ -2286,7 +2297,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
         ? { ...log, events: [...(log.events ?? []), event.title + ' · ' + choice.label] } : log),
     }));
     const fired = state.employees.find(e => e.id === firedEmployeeId);
-    showNotification(fired ? fired.name + ' left the company.' : choice.outcome ?? choice.label,
+    showNotification(fired ? fired.name + ' left the company.' : coffee?.detail ?? choice.outcome ?? choice.label,
       fired ? 'warning' : 'info', 4800);
     get().syncStoryMilestones();
     get().saveGame();

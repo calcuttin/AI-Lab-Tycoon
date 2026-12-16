@@ -3,6 +3,7 @@ import { clamp, firstName, lifeOf, remember, withoutTeammate } from "./teamStori
 import { identitySeed } from "../data/employeeIdentity";
 
 export const topics = {
+  workshop: "Skills workshop", talk: "Conference talk",
   raise: "Pay review", promotion: "Promotion", leave: "Paid time off",
   conflict: "Team conflict", notice: "Considering leaving",
 };
@@ -32,6 +33,7 @@ export type Career = {
   promotedAt?: number;
   reviewed?: number;
   rested?: number;
+  lastOpportunity?: number;
   lastConflict?: number;
   lastAsk?: number;
   strain?: number;
@@ -65,10 +67,30 @@ function retention(e: Employee, reason?: Reason) {
   }
 }
 
+const sessions = {
+  engineer: "debugging distributed systems", designer: "accessible interfaces", researcher: "model evaluation",
+  manager: "running a launch", intern: "building a first prototype",
+};
+const opportunities = {
+  workshop: { cost: 900, days: 3 },
+  talk: { cost: 600, days: 2 },
+};
+
 export function optionsFor(e: Employee, req: Request): Option[] {
   const salary = (percent: number) => "+" + dollars(raise(e, percent)) + "/month";
   const decline: Option = { choice: "decline", label: "Decline", detail: "−8 morale · adds strain" };
   switch (req.kind) {
+    case "workshop": case "talk": {
+      const { cost, days } = opportunities[req.kind];
+      const training = req.kind === "workshop";
+      const key = skill[e.role];
+      const reward = training ? (e.skills[key] < 10 ? "+1 " + key : "skill already at 10") : "+3 reputation";
+      return [
+        { choice: "accept", label: training ? "Book the workshop" : "Sponsor the talk", cost,
+          detail: dollars(cost) + " · " + days + " paid days away · " + reward + " · +8 morale" },
+        { choice: "compromise", label: training ? "Study the recordings" : "Present at lunch", detail: "No cost or time away · +2 morale" },
+        decline];
+    }
     case "raise": return [
       { choice: "accept", label: "Approve 10%", detail: salary(10) + " · +8 morale" },
       { choice: "compromise", label: "Offer 5%", detail: salary(5) + " · +2 morale" }, decline];
@@ -107,8 +129,13 @@ function settle(person: Employee, req: Request, decision: Decision | "missed", d
   const delta = decision === "missed" ? -14 : refused ? -8 : full ? 8 : 2;
   c.strain = clamp((c.strain ?? 0) + (decision === "missed" ? 52 : refused ? 32 : full ? -60 : -20));
   if (kind === "notice") c.strain = 0;
-  const concern = { raise: "my pay", promotion: "my career here", conflict: "the tension on our team", leave: "getting time off", notice: "my workload" }[kind];
-  c.grievance = refused && kind !== "notice" ? kind : undefined;
+  const opportunity = kind === "workshop" || kind === "talk" ? opportunities[kind] : undefined;
+  if (opportunity) {
+    c.lastOpportunity = day;
+    if (full) c.leaveUntil = day + opportunity.days;
+  }
+  const concern = { workshop: "the workshop", talk: "the conference", raise: "my pay", promotion: "my career here", conflict: "the tension on our team", leave: "getting time off", notice: "my workload" }[kind];
+  c.grievance = refused && kind !== "notice" ? (kind === "workshop" || kind === "talk" ? "morale" : kind) : undefined;
   const bonds = { ...life.bonds };
   if (peer) {
     bonds[peer.id] = clamp((bonds[peer.id] ?? 0) + (refused ? -6 : delta));
@@ -125,11 +152,15 @@ function settle(person: Employee, req: Request, decision: Decision | "missed", d
     : refused ? "We talked about " + concern + ", but nothing changed."
     : offer ? "I’m staying. " + (offer.cost ? "I’m glad we’re getting outside help." : offer.days ? "I’ll be back on day " + (day + offer.days + 1) + "." : "Thanks for recognizing my work. I’m now on " + dollars(salary) + " a month.")
     : peer ? (full ? "The mediator helped me see " + firstName(peer) + "’s side." : firstName(peer) + " and I agreed to review changes together.")
+    : kind === "workshop" ? (full ? "I’m off to practice " + sessions[e.role] + ". I’ll share my notes when I get back." : "I’ll work through the recordings at my desk.")
+    : kind === "talk" ? (full ? "The organizers put our company on the program! I’ll be back on day " + (c.leaveUntil! + 1) + "." : "I’ll give the talk over lunch here instead.")
     : c.leaveUntil ? "I’ve put my out-of-office up. I’ll be back on day " + (c.leaveUntil + 1) + "."
     : kind === "promotion" && full ? "I got the " + jobTitle(e) + " role! My pay is now " + dollars(salary) + " a month."
     : "My pay went up to " + dollars(salary) + " a month." + (full ? " Thanks for recognizing my work." : " That’s a start.");
   c.response = { day, text };
-  return { ...e, salary, morale: kind === "notice" ? Math.max(60, clamp(e.morale + delta)) : clamp(e.morale + delta),
+  const key = skill[e.role];
+  const skills = kind === "workshop" && full ? { ...e.skills, [key]: Math.min(10, e.skills[key] + 1) } : e.skills;
+  return { ...e, skills, salary, morale: kind === "notice" ? Math.max(60, clamp(e.morale + delta)) : clamp(e.morale + delta),
     life: remember({ ...life, bonds }, day, text), career: c };
 }
 
@@ -154,13 +185,15 @@ function resolve(state: StaffState, e: Employee, req: Request, decision: Decisio
     p === peer ? settle(peer, req, decision, state.daysPlayed, e) : p) };
 }
 
-export function decide(state: StaffState & { money: number }, id: string, opened: number, choice: Decision) {
+export function decide(state: StaffState & { money: number; reputation: number }, id: string, opened: number, choice: Decision) {
   const e = state.employees.find(p => p.id === id);
   const req = e?.career?.request;
   if (!e || !req || req.opened !== opened || state.daysPlayed >= req.due) return;
   const option = optionsFor(e, req).find(o => o.choice === choice);
   if (!option || (option.cost ?? 0) > state.money) return;
-  return { ...resolve(state, e, req, choice), money: state.money - (option.cost ?? 0) };
+  return { ...resolve(state, e, req, choice),
+    reputation: state.reputation + (req.kind === "talk" && choice === "accept" ? 3 : 0),
+    money: state.money - (option.cost ?? 0) };
 }
 
 function proposal(e: Employee, state: StaffState, crunch: boolean): Request | undefined {
@@ -195,14 +228,29 @@ function proposal(e: Employee, state: StaffState, crunch: boolean): Request | un
   }
   if (tenure >= 26 + offset && (c.level ?? 0) < 2 && life.launches - (c.promotedAt ?? 0) >= (c.level ? 3 : 1)
     && day - (c.reviewed ?? -100) >= 30)
-    return ask("promotion", "I’ve helped ship " + life.launches + (life.launches === 1 ? " product" : " products") + ". I’d like to take on more responsibility as " + jobTitle(promoted(e)) + ".");
+    return ask("promotion", c.level ? "I’ve shipped " + (life.launches - (c.promotedAt ?? 0)) + " products since my last promotion. Could I step up to " + jobTitle(promoted(e)) + "?"
+      : "I’ve helped ship " + life.launches + (life.launches === 1 ? " product" : " products") + ". I’d like to take on more responsibility as " + jobTitle(promoted(e)) + ".");
   if (day - (c.rested ?? joined) >= 82 + offset) return ask("leave", [
     "I’d like to spend a week with my family. Can we arrange cover for me?",
     "My friends are planning a hiking trip. Can I take next week off to join them?",
     "I’m moving apartments. Could I take a week off to get settled?",
-  ][(offset + Math.floor(day / 80)) % 3]);
+    "My sister is getting married out of town. Can I use a week of leave for the trip?",
+    "I booked a campsite with no signal. Could we plan a week without me on call?",
+    "I promised to help my parents move. Could I take a week away from the office?",
+  ][(offset + Math.floor(day / 80)) % 6]);
   if (day - (c.reviewed ?? joined) >= (c.reviewed === undefined ? 42 : 110) + offset)
-    return ask("raise", "Could we review my pay? I’m on " + dollars(e.salary) + " a month. A 10% raise would make a real difference.");
+    return ask("raise", c.reviewed !== undefined && job
+      ? "I’ve taken on more work on " + job.name + ". Could we revisit my " + dollars(e.salary) + " monthly salary and discuss a 10% raise?"
+      : "Could we review my pay? I’m on " + dollars(e.salary) + " a month. A 10% raise would make a real difference.");
+  // Keep development opportunities behind time off, compensation and urgent needs.
+  if (tenure < 60 + offset || c.reviewed === undefined || day - (c.lastOpportunity ?? -200) < 150 + offset) return;
+  const subject = sessions[e.role];
+  const canSpeak = life.launches > 0;
+  const canTrain = e.skills[skill[e.role]] < 10;
+  if (canSpeak && (!canTrain || (offset + Math.floor(tenure / 150)) % 2 === 0))
+    return ask("talk", "A local conference wants me to speak about " + subject + " after our last launch. Can the company cover travel?");
+  if (canTrain)
+    return ask("workshop", "There’s a hands-on workshop on " + subject + ". Could I go for three days and bring the exercises back to the team?");
 }
 
 // Open at most one routine conversation every five days. A resignation

@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from 'vitest';
 import { generateDailyChallenge, generateWeeklyChallenge } from '../data/challenges';
-import { contractStaffing, getInitialContracts } from '../data/contracts';
+import { contractStaffing, getInitialContracts, refreshContracts } from '../data/contracts';
 import { defaultFounder } from '../data/founder';
 import { officeLayouts } from '../data/officeLayouts';
 import { labSchedule } from './labSchedule';
@@ -157,4 +157,23 @@ it('requires new workstations for Dev Den and twenty campus slots for Tech Campu
     expect(isAchievementUnlocked('room-dev-pit', state)).toBe(true);
     expect(isAchievementUnlocked('campus-full', state)).toBe(count === 20);
   }
+});
+
+it('rotates twelve distinct briefs per category, keeps signed work and refreshes idle offers', () => {
+  for (const stream of [0, 1, 2, 3]) {
+    let board = getInitialContracts();
+    const names = new Set<string>();
+    for (let count = 1; count <= 12; count++) {
+      board = refreshContracts(board.map(c => c.stream === stream && c.status === 'available'
+        ? { ...c, status: 'completed' } : c), count, count);
+      const offers = board.filter(c => c.status === 'available');
+      expect(offers).toHaveLength(4);
+      names.add(offers.find(c => c.stream === stream)!.title);
+      if (count === 3) expect(offers.every(c => c.offeredAtDelivery === 3)).toBe(true);
+      expect(refreshContracts(board, count + 1, count)).toEqual(board);
+    }
+    expect(names.size).toBe(12);
+  }
+  const signed = { ...getInitialContracts()[1], status: 'active' as const, progress: 4 };
+  expect(refreshContracts([signed], 280, 11)).toContainEqual(signed);
 });

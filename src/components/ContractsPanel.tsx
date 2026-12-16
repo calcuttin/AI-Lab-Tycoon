@@ -74,7 +74,7 @@ export default function ContractsPanel({ onFounder }: { onFounder?: () => void }
   return (
     <>
       <PageHeader eyebrow="Client work" title="Contracts"
-        description="Sign one job at a time. Free teammates take the lead. If they split time with other work, delivery slows down. New briefs arrive after each job."
+        description="Sign one job at a time. Free teammates take the lead. If they split time with other work, delivery slows down. Each delivery brings a new brief. Unsigned offers rotate after three deliveries."
         action={paused && active && <Button icon="play" variant="primary" onClick={() => useGameStore.getState().togglePause()}>Play simulation</Button>} />
       <div className="summary-strip">
         <span><strong>{completed}</strong> delivered</span>

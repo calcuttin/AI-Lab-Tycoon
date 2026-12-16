@@ -3,7 +3,8 @@ import { useGameStore, calculateUpgradeBonuses, researcherAvailable, type GameSt
 import { companyLayouts } from '../data/officeLayouts';
 import { contributors } from '../data/contributors';
 import { staffedProjects } from '../store/labSchedule';
-import { bridgeTerms, financeForecast, garageSubscriptions, leaseTerms } from '../store/operations';
+import { rolloutTerms } from '../store/demand';
+import { salesGoal, bridgeTerms, financeForecast, garageSubscriptions, leaseTerms } from '../store/operations';
 import { Button, Modal } from './ui/Primitives';
 import './operations.css';
 
@@ -61,7 +62,25 @@ export function LeaseChecklist({ inline = false }: { inline?: boolean }) {
   </section>;
 }
 
-export function CashFlow({ contracts, moved }: { contracts: () => void; moved: () => void }) {
+function SalesGoal({ state, contracts, projects }: { state: GameState; contracts: () => void; projects: () => void }) {
+  const sales = state.totalRevenueEver;
+  const goal = salesGoal(state.office.size, sales);
+  if (!goal) return null;
+  const { target, from, market, step, count } = goal;
+  const client = state.contracts.find(c => c.status === 'active');
+  const expansion = !state.debt && state.shippedProducts.find(product => {
+    const terms = rolloutTerms(product, state.daysPlayed, sales);
+    return terms?.ready && terms.cost <= state.money && !financeForecast(state, terms.cost).shortfall;
+  });
+  return <div className="sales-goal">
+    <span><strong>Sales goal {step}/{count} · {money(target)}</strong> · {money(target - sales)} left{market && ' to unlock ' + market}</span>
+    <progress aria-label="Sales since last milestone" max={target - from} value={Math.max(0, sales - from)} />
+    {expansion ? <button onClick={projects}>Expand {expansion.name} →</button>
+      : <button onClick={contracts}>{client ? client.client + ' · ' + money(client.reward) + ' on delivery' : 'Find client work'} →</button>}
+  </div>;
+}
+
+export function CashFlow({ contracts, projects, moved }: { contracts: () => void; projects?: () => void; moved: () => void }) {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState<'move'|'pay'|'borrow'>();
   const s = useGameStore();
@@ -80,6 +99,7 @@ export function CashFlow({ contracts, moved }: { contracts: () => void; moved: (
         Next office · {lease.eligible ? 'Ready to move' : `${lease.met}/${lease.checks.length} goals`} ↓
       </a>}
       <Button icon="chart" onClick={() => setOpen(true)}>Cash flow</Button>
+      {projects && <SalesGoal state={s} contracts={contracts} projects={projects} />}
     </div>
     {open && <Modal title="Cash flow" onClose={close}>
       <div className="modal-body cash-flow">

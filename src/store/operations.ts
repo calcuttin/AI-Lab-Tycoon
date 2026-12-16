@@ -1,6 +1,7 @@
 import { companyPhases } from '../data/milestones';
 import { officeLayouts, type OfficeSizeId } from '../data/officeLayouts';
 import type { GameState } from './gameStore';
+import { markets } from './demand';
 import { launchIncome } from './valley';
 
 type Lease = { hires: number; lines: number; earned: number; days: number };
@@ -13,6 +14,32 @@ const leases: Record<Exclude<OfficeSizeId, 'hacker_den'>, Lease> = {
   building: { hires: 25, lines: 7, earned: 16_000_000, days: 70 },
   campus:   { hires: 42, lines: 9, earned: 40_000_000, days: 90 },
 };
+
+// These signposts use the same cumulative receipts as the lease. They never
+// gate a move or reset if a player downsizes, reloads or raises capital.
+const checkpoints: Partial<Record<OfficeSizeId, number[]>> = {
+  house: [100_000, 175_000, 250_000],
+  small: [425_000, 550_000, 675_000],
+  half: [1_000_000, 1_600_000, 2_000_000],
+  medium: [3_000_000, 4_000_000, 5_000_000],
+  large: [10_000_000, 13_000_000],
+  building: [20_000_000, 30_000_000, 35_000_000],
+};
+export function salesGoal(size: OfficeSizeId, sales: number) {
+  const steps = checkpoints[size];
+  if (!steps || size === 'hacker_den') return null;
+  const next = officeLayouts[officeLayouts.findIndex(o => o.id === size) + 1];
+  if (!next || next.id === 'hacker_den') return null;
+  const start = leases[size].earned;
+  const finish = leases[next.id].earned;
+  const targets = [...steps, ...markets.map(m => m.earned).filter(n => n > start && n < finish), finish].sort((a,b) => a-b);
+  const index = targets.findIndex(n => n > sales);
+  if (index < 0) return null;
+  const target = targets[index];
+  const from = targets[index - 1] ?? start;
+  const market = markets.find(m => m.earned === target);
+  return { from, target, market: market?.name, step: index + 1, count: targets.length };
+}
 
 // Two slow days in a month won't wipe out weeks of progress.
 export const garageSubscriptions = { daily: 300, days: 28, window: 30 } as const;

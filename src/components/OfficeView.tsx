@@ -219,7 +219,7 @@ export default function OfficeView({
           <div className="metric-line lilac" />
         </div>
       </div>
-      <CashFlow contracts={() => navigate?.("contracts")} moved={() => {
+      <CashFlow projects={() => navigate?.("projects")} contracts={() => navigate?.("contracts")} moved={() => {
         setSelectedId(null); setSiteId(undefined); setEditing(undefined); setArrival(0);
       }} />
       <div className="hq-grid">

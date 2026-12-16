@@ -478,3 +478,24 @@ export function calculateTotalEffects(upgrades: InstalledUpgrade[]): {
 
   return totals;
 }
+
+// The event preview and purchase must agree, even when the office is full.
+export function premiumCoffee(office: { size: OfficeSizeId; installedUpgrades: InstalledUpgrade[] }) {
+  const installed = office.installedUpgrades;
+  const coffee = getUpgradeById('coffee_corner')!;
+  const existing = installed.find(u => u.upgradeId === coffee.id);
+  if (existing) {
+    const level = Math.min(coffee.maxLevel, existing.level + 1);
+    return {
+      detail: level === existing.level ? 'Replace the brewer in your max-level Coffee Corner.' : `Upgrade your Coffee Corner to level ${level}.`,
+      installedUpgrades: installed.map(u => u === existing ? { ...u, level } : u),
+    };
+  }
+  const slot = getLayoutById(office.size)?.slots.find(s =>
+    s.type === coffee.slotType && !installed.some(u => u.slotId === s.id));
+  if (!slot) return null;
+  return {
+    detail: `Install a permanent Coffee Corner in ${slot.name}.`,
+    installedUpgrades: [...installed, { slotId: slot.id, upgradeId: coffee.id, level: 1 }],
+  };
+}

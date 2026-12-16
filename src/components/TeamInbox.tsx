@@ -44,7 +44,7 @@ export function RequestConversation({ person }: { person: Employee }) {
   const peer = staff.find(p => p.id === req.peerId);
   const urgent = req.kind === "notice";
   const options = optionsFor(e, req);
-  const includesLeave = req.kind === "leave" || (urgent && req.reason !== "raise" && req.reason !== "promotion");
+  const includesLeave = req.kind === "workshop" || req.kind === "talk" || req.kind === "leave" || (urgent && req.reason !== "raise" && req.reason !== "promotion");
   return <section className="request-conversation" data-urgent={urgent}>
     <div className="people-heading">{topics[req.kind]} <small>{urgent ? "Resigns on day " : "Reply by day "}{req.due + (urgent ? 1 : 0)}</small></div>
     <p>{peer && <b>{e.name} </b>}“{req.line}”</p>

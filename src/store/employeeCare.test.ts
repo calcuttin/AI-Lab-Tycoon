@@ -205,3 +205,38 @@ it("keeps old identities intact and assigns distinct portraits to the first 50 n
   expect(state().loadGame()).toBe(true);
   expect(state().employees.map(e => e.portrait)).toEqual(roster.map(e => e.portrait));
 });
+
+it.each(["workshop", "talk"] as const)("resolves a %s once, persists the cooldown and returns staff to work", kind => {
+  const talk = kind === "talk";
+  const person = { ...employee, career: { reviewed: 45, level: 1, promotedAt: 1 },
+    skills: { ...employee.skills, development: talk ? 10 : 6 },
+    life: { ...lifeOf(employee), joined: 0, launches: talk ? 1 : 0 } };
+  const { employees } = advanceCare([person], [], [], 75, false);
+  expect(employees[0].career?.request?.kind).toBe(kind);
+  game.setState({ employees, daysPlayed: 75, money: 0 });
+  expect(state().respond("a",75,"accept")).toBe(false);
+  game.setState({ money: 10000 });
+  state().saveGame();
+  expect(state().loadGame()).toBe(true);
+  expect(state().respond("a",75,"accept")).toBe(true);
+  expect(state().respond("a",75,"accept")).toBe(false);
+  expect(state().loadGame()).toBe(true);
+  const result = state().employees[0];
+  expect(result.skills.development).toBe(talk ? 10 : 7);
+  expect(state().reputation).toBe(talk ? 3 : 0);
+  expect(state().money).toBe(talk ? 9400 : 9100);
+  const back = talk ? 77 : 78;
+  expect(result.career).toMatchObject({ lastOpportunity: 75, leaveUntil: back });
+  expect(advanceCare([result], [], [], back, false).employees[0].career?.leaveUntil).toBeUndefined();
+});
+
+it("keeps workshop compromises free and leaves exhausted employees first in line for recovery", () => {
+  const person = { ...employee, career: { reviewed: 45 }, life: { ...lifeOf(employee), energy: 22 } };
+  expect(advanceCare([person], [], [], 75, false).employees[0].career?.request?.kind).toBe("leave");
+  person.life.energy = 90;
+  game.setState({ employees: advanceCare([person], [], [], 75, false).employees, daysPlayed: 75 });
+  expect(state().respond("a",75,"compromise")).toBe(true);
+  expect(state().money).toBe(500000);
+  expect(state().employees[0].skills).toEqual(employee.skills);
+  expect(state().employees[0].career?.leaveUntil).toBeUndefined();
+});

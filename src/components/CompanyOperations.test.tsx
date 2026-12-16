@@ -145,3 +145,23 @@ it('keeps an existing rollout on its original timeline and shows what opens the 
   expect(host.textContent).toContain('150 days');
   expect(host.textContent).toContain('Fast track · 50 days');
 });
+
+it('guides West Wing through sales milestones without counting investment cash or changing the lease', () => {
+  const contracts = vi.fn(), projects = vi.fn();
+  store.setState({ office: { ...game().office, size: 'half', level: 4 }, money: 5_000_000, totalRevenueEver: 802413 });
+  act(()=>root.render(<><CashFlow contracts={contracts} projects={projects} moved={vi.fn()} /><LeaseChecklist /></>));
+  expect(host.textContent).toContain('Sales goal 1/5 · $1,000,000');
+  expect(host.textContent).toContain('$197,587 left');
+  click('Find client work');
+  expect(contracts).toHaveBeenCalledOnce();
+  act(()=>store.setState({ totalRevenueEver: 1_000_000 }));
+  expect(host.textContent).toContain('$250,000 left to unlock National rollout');
+  expect(host.textContent).toContain('$2,200,000');
+  act(()=>store.setState({ totalRevenueEver: 1_250_000, daysPlayed: 180, shippedProducts: [
+    { id:'one', name:'Beam', type:'chatbot-basic', customers:120, launchCustomers:100, dailyRevenue:120, launchDay:1, unlockedAt:'2024-01-02' },
+  ] }));
+  click('Expand Beam');
+  expect(projects).toHaveBeenCalledOnce();
+  act(()=>store.setState({ totalRevenueEver: 2_200_000 }));
+  expect(host.textContent).not.toContain('Sales goal');
+});
