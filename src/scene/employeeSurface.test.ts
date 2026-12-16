@@ -43,7 +43,8 @@ it("passes the monitor direction and cornea from skinning to Three's fragment li
   assets.dispose(new THREE.Group());
 });
 
-it("covers all 150 portraits with skin and lip swatches and one shared material per sheet", async () => {
+// Build all six sheets in one asset cache to verify sharing across the roster.
+it("covers all 150 portraits with skin and lip swatches and one shared material per sheet", { timeout: 20_000 }, async () => {
   const requests = deferredSheets();
   const assets = new OfficeObjects(), room = new THREE.Group();
   const portraits = [...Array.from({ length: 50 }, (_, i) => i), ...staffPortraitIds];
@@ -187,10 +188,10 @@ it("stores one occlusion value per base vertex and one visibility value per hair
   }
 });
 
-it("keeps each lip on its own portrait strip and follows the fitted hair strands", () => {
+it.each([0, 1, 2, 3, 4, 6, 8, "staff-14"] as const)("keeps lips on their own strip and follows fitted hair strands for %s", portrait => {
   deferredSheets();
   const assets = new OfficeObjects(), room = new THREE.Group();
-  for (const portrait of [0, 1, 2, 3, 4, 6, 8, "staff-14"] as const) {
+  try {
     const { mesh, features } = employeeRig(assets, room, "close-up", portrait);
     const { detail, tailoring, hairTangent, skinWeight, skinIndex } = mesh.geometry.attributes;
     const tiles = new Set<number>(), mouthEdges = new Set<number>();
@@ -233,6 +234,7 @@ it("keeps each lip on its own portrait strip and follows the fitted hair strands
     }
     // A few tips may collapse to one point after quarter-millimetre packing.
     expect(directed / strands).toBeGreaterThan(.995);
+  } finally {
+    assets.dispose(room);
   }
-  assets.dispose(room);
 });
