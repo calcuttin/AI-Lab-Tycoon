@@ -30,7 +30,9 @@ function checkReach(actor: ReturnType<typeof build>){
   }
 }
 
-it("fits each portrait to a single weighted, fully indexed character mesh", () => {
+// Comparing all 50 fitted meshes for uniqueness takes about 10s on a hosted
+// runner. Keep this budget local to the one assertion spanning the full set.
+it("fits each portrait to a single weighted, fully indexed character mesh", { timeout: 30_000 }, () => {
   const styles = new Set<number>();
   const faceShapes = new Set<string>();
   for (let tile=0; tile<50; tile++) {
@@ -69,15 +71,16 @@ it("fits each portrait to a single weighted, fully indexed character mesh", () =
   expect(styles.size).toBeGreaterThan(12);
 });
 
-it("builds an articulated founder in the typing pose for every photo in the picker", () => {
-  for (const photo of staffPortraitIds) {
-    const actor = build("founder", photo);
+it.each(staffPortraitIds)("builds an articulated founder in the typing pose for %s", photo => {
+  const actor = build("founder", photo);
+  try {
     actor.pose("desk", 2, 1, 1, true, false, false);
     actor.room.updateMatrixWorld();
     expect(actor.position("fingers.L").y).toBeCloseTo(.91, 0);
     expect(actor.mesh.geometry.attributes.position.array.every(Number.isFinite)).toBe(true);
     expect(actor.mesh.geometry.attributes.color.array.every(Number.isFinite)).toBe(true);
     checkReach(actor);
+  } finally {
     actor.dispose();
   }
 });

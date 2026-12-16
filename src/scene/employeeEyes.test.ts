@@ -54,12 +54,12 @@ it("shows both sides of the face with front-face culling on the Blender lid grid
   assets.dispose(room);
 });
 
-it.each([0, 1, 2, 3, 4, 5])("fits both eyes and their texture coordinates on portrait sheet %i", page => {
-  for (let i = page * 25; i < (page + 1) * 25; ++i) {
-    const room = new Group(), assets = new OfficeObjects();
-    const { mesh, features, height } = employeeRig(assets, room, "employee", portraits[i]);
+it.each(portraits.map((portrait, i) => ({ portrait, i })))("fits both eyes and their texture coordinates on $portrait", ({ portrait, i }) => {
+  const room = new Group(), assets = new OfficeObjects();
+  try {
+    const { mesh, features, height } = employeeRig(assets, room, "employee", portrait);
     const { position, normal, tailoring, detail, hairTangent, skinIndex, skinWeight } = mesh.geometry.attributes;
-    const start = featureStart(mesh), label = String(portraits[i]);
+    const start = featureStart(mesh), label = String(portrait);
     // Each horizontal band must remain above the band beneath it
     // after fitting thick and low brows to the forehead.
     const levels = new Map<number, number>();
@@ -135,6 +135,7 @@ it.each([0, 1, 2, 3, 4, 5])("fits both eyes and their texture coordinates on por
       }
     }
     expect(invalid, label).toBe(0);
+  } finally {
     assets.dispose(room);
   }
 });
