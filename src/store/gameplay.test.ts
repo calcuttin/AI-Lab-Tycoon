@@ -190,3 +190,19 @@ it('keeps the days after a funding decision clear, even when an event is overdue
   state().advanceDay();
   expect(state().activeEvent).not.toBeNull();
 });
+
+it('spaces repeated Campus interruptions and rotates through distinct incidents despite worst-case weights', () => {
+  const log: EventDecision[] = [];
+  const company = { ...state(), office:{size:'campus'}, employees:[{}], eventLog:log };
+  const seen = gameEvents.map(e=>e.id);
+  const draw = (day:number) => pickRandomEvent(null,seen,gameEvents,{...company,daysPlayed:day},()=>0).event;
+  for(let i=1;i<=40;i++){
+    const next = draw(i*26)!;
+    expect(log.slice(0,16).some(e=>e.eventId===next.id)).toBe(false);
+    log.unshift({eventId:next.id,choiceId:next.choices[0].id,day:i*26});
+    expect(draw(i*26+18)).toBeNull();
+  }
+  const callback = pickRandomEvent(null, [], gameEvents, {...company, daysPlayed:100,
+    eventLog:[{eventId:'campus-bird', choiceId:'fund', day:91}]},()=>0);
+  expect(callback.event?.id).toBe('warbler-paper');
+});

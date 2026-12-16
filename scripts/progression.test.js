@@ -55,9 +55,12 @@ function begin(seed, funded, origin, cautious, name) {
 function play(seed, funded, origin, approach) {
   const offices = {house:null,small:null,half:null,medium:null,large:null,building:null,campus:null};
   const stats = { seed, origin, funded, approach, first:null, growth:null, scale:null, unicorn:null, ipo:null,
+    campusCare:0, campusRaises:0, closestReviews:null, campusEvents:0, campusStories:0,
     shortfalls:0, peakDebt:0, stops90:0, care:0, skylineCare:0, towerCare:0, batches:0, objectives:0, refinements:0, pilots:0, compute:0, reloads:0, firstYearLaunches:0, cash365:0,
     lastStudy:0, lastLaunch:0, regional:null, national:null, international:null, enterprise:null, licensing:null,
     restaffed:0, houseSales:0, houseDaysPaid:0, houseSubscriptions:0, coworkingSales:0 };
+  let lastReview;
+  const campusStories = new Set();
   const markets=['regional','national','international','enterprise','licensing'];
   const cautious = approach === 'cautious';
   const cadence = cautious ? 5 : 2;
@@ -115,6 +118,14 @@ function play(seed, funded, origin, approach) {
         stats.care++;
         if(game().office.size==='large')stats.skylineCare++;
         if(game().office.size==='building')stats.towerCare++;
+        if(game().office.size==='campus'){
+          stats.campusCare++;
+          if(req.kind==='raise'){
+            stats.campusRaises++;
+            if(lastReview!==undefined)stats.closestReviews=Math.min(stats.closestReviews??Infinity,req.opened-lastReview);
+            lastReview=req.opened;
+          }
+        }
         const response=req.kind==='raise' && cautious?'compromise':'accept';
         if(!game().respond(person.id,req.opened,response))game().respond(person.id,req.opened,'compromise');
       }
@@ -183,6 +194,11 @@ function play(seed, funded, origin, approach) {
     const before=game();
     game().advanceDay();
     const s=game();
+    if(s.office.size==='campus' && s.activeEvent){
+      stats.campusEvents++;
+      campusStories.add(s.activeEvent.id);
+      stats.campusStories=campusStories.size;
+    }
     if(s.strategy.completed!==before.strategy.completed)stats.objectives++;
     if(before.applied && !s.applied)stats.refinements++;
     if(s.daysPlayed!==d+1)throw Error('Clock stopped at '+d);
@@ -270,6 +286,8 @@ test('a careful founder can earn every lease with or without investors',()=>{
       }
       expect(row.licensing,detail).toBeGreaterThan(row.campus);
       expect(row.ipo,detail).toBeGreaterThan(row.licensing);
+      expect(row.closestReviews,detail).toBeGreaterThanOrEqual(42);
+      expect(row.campusStories,detail).toBeGreaterThanOrEqual(15);
       expect(row.reloads,detail).toBe(7);
       expect(row.tech,detail).toBe(12);
     }

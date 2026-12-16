@@ -217,6 +217,72 @@ export const valleyIncidents: GameEvent[] = [
       specialty('designer', 'Build a working replica from the original sketches', { reputation: 7, boostMorale: 4 }, 'Someone fixes a bug at the exhibit and asks for their old chair back.'),
     ], true),
 
+  incident('building', 'lift-pitch', 'The Elevator Pitch Finals',
+    'A founder has booked the express lift for pitch practice. Everyone on twelve has now heard the same seventeen seconds about disrupting stairs.', [
+      option('coach', 'Bring in a pitch coach', { money: -3500, reputation: 6 }, 'On the next ride she lands a pilot by floor nine.'),
+      option('stairs', 'Run a stairwell focus group', { researchPoints: 4 }, 'The first six participants would pay for an elevator.'),
+    ]),
+  incident('building', 'sky-farm', 'Cloud Agriculture',
+    'The roof garden has started growing tomatoes in the warm air from your servers. Facilities wants a cost center for salsa.', [
+      option('share', 'Open a lobby farm stand', { reputation: 4, boostMorale: 2 }, 'The best seller is the beefsteak running on legacy hardware.'),
+      option('measure', 'Meter the waste heat', { money: -4800, researchPoints: 7 }, 'You can now quote the cost of training in heirloom tomatoes.'),
+    ], true),
+  incident('building', 'desk-floor', 'Our First Floor Split',
+    'A subtenant wants half a floor for a company that predicts when offices will run out of chairs. They brought standing desks.', [
+      option('trial', 'Swap occupancy data for a trial', { researchPoints: 4 }, 'Their model discovers Mondays.'),
+      option('sell', 'Rent them the showroom for a week', { money: 15600, reputation: -1 }, 'Their launch sells out. There is nowhere to sit.'),
+    ]),
+  incident('building', 'office-hours', 'Office Hours at Altitude',
+    'The café downstairs has put your engineering office hours on its menu. A line of students winds past the mail room.', [
+      option('teach', 'Host a debugging clinic', { reputation: 5 }, 'A sophomore finds the bug you have been calling a platform limitation.'),
+      option('grant', 'Fund a student research night', { money: -9000, researchPoints: 8 }, 'The winning project predicts which vending machine eats quarters.'),
+    ]),
+  incident('campus', 'ticker-poll', 'Four Letters, No Vowels',
+    'The naming committee has spent six weeks picking a ticker. Their favorite is already taken by a very profitable onion cooperative.', [
+      option('farm', 'Invite the farmers to demo day', { reputation: 5 }, 'They explain how to grow without raising another round.'),
+      option('tool', 'Build a symbol search tool', { money: -8500, researchPoints: 7 }, 'The next suggestion is available in every market except competitive bowling.'),
+    ]),
+  incident('campus', 'campus-bell', 'A Very Small Opening Bell',
+    'Someone ordered a ceremonial bell for a future listing. The photo included no scale reference. It fits on a bicycle.', [
+      option('bike', 'Give it to the campus courier', { boostMorale: 4 }, 'Each sandwich delivery now opens trading in the courtyard.'),
+      option('record', 'Record it with a symphony', { money: -12000, reputation: 7 }, 'The conductor gives the bell its own dressing room.'),
+    ], true),
+  incident('campus', 'earnings-duck', 'The Toughest Analyst in the Room',
+    'Your finance team rehearses quarterly questions with a rubber duck. Nobody has a good answer to its third consecutive silence.', [
+      option('publish', 'Publish a plain-English cost breakdown', { reputation: 5 }, 'The most shared chart explains where a dollar of subscription revenue goes.'),
+      option('model', 'Model a year of rising compute costs', { researchPoints: 5 }, 'The duck is promoted to chair of the stress test committee.'),
+    ]),
+  incident('campus', 'bike-swarm', 'The Great Bicycle Migration',
+    'Every shared bike on campus is parked downhill outside the same café. The routing team calls this an interesting equilibrium.', [
+      option('ride', 'Offer free breakfast for uphill rides', { money: -5800, boostMorale: 6 }, 'By ten the bikes are all at the top.'),
+      option('map', 'Test a new routing model', { researchPoints: 4 }, 'The shortest path to work turns out to depend on pastry inventory.'),
+    ], true),
+  incident('campus', 'latency-lunch', 'Lunch at the Speed of Light',
+    'The cafeteria streams its queue length to every desk. Six hundred people just got the same notification that there is no line.', [
+      option('stagger', 'Test staggered alerts', { researchPoints: 5 }, 'Your most accurate demand forecast to date is for burritos.'),
+      option('carts', 'Order satellite taco carts', { money: -10500, boostMorale: 8 }, 'The patio becomes a distributed lunch system.'),
+    ], true),
+  incident('campus', 'campus-archive', 'A Museum of Bad Ideas',
+    'The interns have curated a gallery of abandoned prototypes. A visiting buyer wants the one labeled “Please never ship this.”', [
+      option('tour', 'Run a public failure tour', { reputation: 5 }, 'Three other labs send exhibits in unmarked boxes.'),
+      option('license', 'License the prop for a trade show', { money: 22500 }, 'The contract specifies that it must remain unplugged.'),
+    ]),
+  incident('campus', 'campus-bird', 'A Different Kind of Seed Funding',
+    'A wildlife lab wants to borrow idle compute to identify birds by song. The pilot has already found a rare warbler and seventeen reversing shuttles.', [
+      option('dataset', 'Share the recordings with students', { reputation: 4 }, 'The first field guide includes a page on electric vehicles.'),
+      option('fund', 'Sponsor a field study', { money: -14500, researchPoints: 9 }, 'Your audio team finally learns to filter out the leaf blowers.'),
+    ]),
+  incident('campus', 'practice-tour', 'The Roadshow Dress Rehearsal',
+    'The AV crew is testing the auditorium with a slide deck from the garage days. Slide two promises profitability by Thursday.', [
+      option('history', 'Keep the slide in the company history', { boostMorale: 4 }, 'The original team agrees it was a perfectly reasonable Thursday.'),
+      option('rebuild', 'Recreate the old forecast with real data', { researchPoints: 5 }, 'The confidence interval now includes several Thursdays.'),
+    ], true),
+  sequel('campus-bird', 'fund', 'warbler-paper', 'Peer Review at Dawn',
+    'The wildlife lab has named your loading dock as a coauthor. It supplied most of the training data.', [
+      option('release', 'Open the cleaned audio library', { researchPoints: 4, reputation: 3 }, 'A dozen schools build listening stations.'),
+      option('visit', 'Host a campus bird count', { reputation: 6 }, 'The shuttle drivers agree to reverse quietly until noon.'),
+    ]),
+
   incident('any', 'domain-dash', 'The Other Dot AI',
     'Someone owns the version of your domain with a hyphen. They want $80,000 or a sincere compliment about their photography.', [
       option('praise', 'Write a very specific compliment', { reputation: 2 }, 'The domain transfers. A calendar of pelicans arrives separately.'),

@@ -517,12 +517,21 @@ export function pickRandomEvent(
   const callback = fresh.find(event => event.follows);
   if (callback) return { eventTriggered: true, event: callback };
 
-  // Prefer every unseen story. Only evergreen incidents may return, keeping
-  // at least half the eligible rotation out of the most recent draws.
+  // Keep follow-ups prompt, but let big companies work between interruptions.
+  const late = state.office.size === 'building' || state.office.size === 'campus';
+  if (late && last && elapsed < (fresh.length ? 15 : 19)) return none;
   let candidates = fresh;
   if (!candidates.length) {
     const evergreen = eligible.filter(event => event.repeatable);
-    const recent = new Set(log.slice(0, Math.min(8, Math.floor(evergreen.length / 2))).map(entry => entry.eventId));
+    // Count distinct eligible stories. A move, a one-off or a legacy log
+    // with duplicates must not push half the rotation out of memory.
+    const ids = new Set(evergreen.map(event => event.id));
+    const window = late ? Math.ceil(evergreen.length * .85) : Math.floor(evergreen.length / 2);
+    const recent = new Set<string>();
+    for (const { eventId } of log) {
+      if (recent.size >= Math.min(window, evergreen.length - 1)) break;
+      if (ids.has(eventId)) recent.add(eventId);
+    }
     candidates = evergreen.filter(event => !recent.has(event.id));
   }
   if (!candidates.length) return none;
@@ -781,7 +790,7 @@ export interface GameState {
   // Game entities
   conversationId: string | null;
   departures: Departure[];
-  respond: (id: string, opened: number, choice: Decision) => boolean;
+  respond: (id: string, opened: number, choice: Decision, late?: boolean) => boolean;
   talkTo: (id: string | null) => void;
   checkIn: (id: string, choice: Support, peerId?: string) => boolean;
   employees: Employee[];
@@ -1780,9 +1789,9 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     return true;
   },
 
-  respond: (id, opened, choice) => {
+  respond: (id, opened, choice, late) => {
     const state = get();
-    const result = decide(state, id, opened, choice);
+    const result = decide(state, id, opened, choice, late);
     if (!result) return false;
     const resigned = result.departures !== state.departures;
     set({ ...result, conversationId: resigned && state.conversationId === id ? null : state.conversationId });

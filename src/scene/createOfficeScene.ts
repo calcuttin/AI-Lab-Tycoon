@@ -22,7 +22,7 @@ import { siteOrigin, storey, transitNetwork } from "./transit";
 import { departments, officeSites, seatPlan, type Assignments, type Site } from "../data/officeSites";
 import { defaultDesign } from "../data/officeStyles";
 import { campusTrim, officeWidths, floorMaterial } from "./architecture";
-import { batchOffice, personalDesk } from "./teamLife";
+import { batchOffice, OfficeFloor, personalDesk } from "./teamLife";
 import { stageTeam, type Seat, type JourneyStatus } from "./routines";
 import type { Demeanor } from "./employeeActing";
 import type { Moment } from "../store/teamStories";
@@ -178,7 +178,7 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
     : null;
   bay?.setLift(initiallyOpen ? 1 : 0);
   const floors = sites.filter(s=>!editing || s.id===editSite).map(site => {
-    const root = new THREE.Group();
+    const root = new OfficeFloor();
     scene.add(root);
     const level = assets.group(root,0,0);
     if(!editing)level.position.copy(siteOrigin(site,data.size==="campus",width));
@@ -391,6 +391,14 @@ export function createOfficeScene(
   let trackedTrip:JourneyStatus|undefined;
   const displays=officeDisplays(assets,data,floors.length?floors.map(f=>f.room):[room],width);
   const batches = floors.map(f => batchOffice(f.root));
+  const frustum = new THREE.Frustum();
+  const projection = new THREE.Matrix4();
+  // Include the projecting lift lobby and a storey of shadow overhang.
+  // Actors and cars live outside these groups and keep travelling off camera.
+  const floorBounds = floors.map(({room}) => new THREE.Box3(
+    new THREE.Vector3(-width/2-storey, -1, -depth/2-storey).add(room.position),
+    new THREE.Vector3(width/2+storey, storey, depth/2+storey).add(room.position),
+  ));
   let wallsBatched=false;
   // Garage door panels and cutaway walls have independent visibility.
   // Instance only the workstation bays there, including moving chairs.
@@ -445,14 +453,18 @@ export function createOfficeScene(
     });
     needsRender=true;
   }
-  const pointerMove = (e: PointerEvent) => {
+  // Coalesce high-frequency trackpad events. Clicks still use the exact
+  // release position immediately, including when the game is paused.
+  let hoverEvent: PointerEvent | undefined;
+  const pointerMove = (e: PointerEvent) => { hoverEvent = e.buttons ? undefined : e; };
+  const updateHover = (e: PointerEvent) => {
     const hit = pick(e);
     hovered = hit?.employeeId;
     if(hoveredBay!==hit?.slotId) highlight(hit?.slotId);
     positionTag();
     renderer.domElement.style.cursor = hit ? "pointer" : "grab";
   };
-  const leave = () => { hovered = undefined; highlight(); positionTag(); };
+  const leave = () => { hoverEvent = undefined; hovered = undefined; highlight(); positionTag(); };
   renderer.domElement.addEventListener("pointerleave", leave);
   renderer.domElement.addEventListener("pointerdown", pointerDown);
   renderer.domElement.addEventListener("pointerup", pointerUp);
@@ -650,6 +662,10 @@ export function createOfficeScene(
     const delta = last ? Math.min((now - last) / 1000, 0.05) : 0;
     last = now;
     if (!visible || document.hidden) return;
+    if (hoverEvent) {
+      updateHover(hoverEvent);
+      hoverEvent = undefined;
+    }
     flight?.(now);
     controls.update();
     if (bay && doorTarget !== doorLift) {
@@ -722,7 +738,16 @@ export function createOfficeScene(
     });
     assets.tick(time);
     syncBatches?.();
-    batches.forEach((sync,i)=>{ if (floors[i].root.visible) sync(); });
+    if (transit) {
+      camera.updateMatrixWorld();
+      frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      batches.forEach((sync,i) => {
+        const {root} = floors[i];
+        // cutaway() restores level visibility before each camera pass.
+        if (root.visible) root.visible = frustum.intersectsBox(floorBounds[i]);
+        if (root.visible) sync();
+      });
+    }
     if(bay)lighting.streetShadows(controls.getDistance()>width*1.9+3 || controls.target.z < -depth/2-1);
     if(ceiling){
       const origin=(transit?.at(camera.position).room??room).position;
@@ -932,6 +957,7 @@ export function createOfficeScene(
       observer.disconnect();
       intersection.disconnect();
       controls.dispose();
+      renderer.domElement.removeEventListener("pointerleave", leave);
       renderer.domElement.removeEventListener("pointerdown", pointerDown);
       renderer.domElement.removeEventListener("pointerup", pointerUp);
       renderer.domElement.removeEventListener("pointermove", pointerMove);
@@ -942,7 +968,6 @@ export function createOfficeScene(
       lighting.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
-      renderer.domElement.removeEventListener("pointerleave", leave);
       renderer.domElement.remove();
       tag.remove();
     },

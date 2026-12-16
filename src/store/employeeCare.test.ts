@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useGameStore as game, type Employee, type Project } from "./gameStore";
-import { advanceCare, jobTitle } from "./employeeCare";
+import { advanceCare, jobTitle, missedRequest } from "./employeeCare";
 import { lifeOf, officeMoments, onboard } from "./teamStories";
 import { generateRandomEmployee } from "../data/recruiting";
 import { savedCharacter } from "./savedCharacter";
@@ -265,4 +265,54 @@ it("remembers both sides of a mediated conflict through a reload", () => {
   expect(advanceCare(pair, [project], [], 249, true).events).toEqual([]);
   expect(advanceCare(pair, [project], [], 250, false).events).toEqual([]);
   expect(advanceCare(pair, [project], [], 250, true).employees[0].career?.request?.kind).toBe("conflict");
+});
+
+it("keeps a missed review actionable once without undoing the original morale cost", () => {
+  const request = { kind: "raise" as const, opened: 40, due: 61, line: "Could we review pay?" };
+  const {employees} = advanceCare([{...employee, career:{ request }}], [], [], 61, false);
+  game.setState({daysPlayed:61, employees});
+  state().saveGame();
+  expect(state().loadGame()).toBe(true);
+  expect(missedRequest(state().employees[0], state().employees, 61)).toEqual(request);
+  expect(state().respond("a",40,"accept")).toBe(false);
+  expect(state().respond("a",40,"decline",true)).toBe(false);
+  expect(state().respond("a",40,"accept",true)).toBe(true);
+  expect(state().loadGame()).toBe(true);
+  expect(state().employees[0]).toMatchObject({ salary:4400, morale:71, career: {strain:0} });
+  expect(state().respond("a",40,"accept",true)).toBe(false);
+});
+
+it("recovers a legacy unanswered pay review after credit, but never a refusal or a superseded request", () => {
+  const career = {lastAsk:1763, lastTopic:"raise" as const, strain:36,
+    response:{ day:1763, text:"I never heard back about my pay." }};
+  const person = {...employee,career};
+  expect(missedRequest(person, [person],1883)).toBeUndefined();
+  expect(missedRequest({...person,career:{...career,response:{day:1763,text:"We talked about my pay, but nothing changed."}}}, [],1850)).toBeUndefined();
+  expect(missedRequest({...person,career:{...career,request:{kind:"notice",opened:1850,due:1864,line:"I may leave."}}}, [],1850)).toBeUndefined();
+  game.setState({daysPlayed:1850, employees:[person]});
+  expect(state().respond("a",1742,"compromise",true)).toBe(true);
+  expect(state().employees[0].salary).toBe(4200);
+});
+
+it("reopens a missed conflict only while both participants are still available", () => {
+  const request = { kind:"conflict" as const, peerId:"b", opened:70, due:91, line:"Help?" };
+  const {employees} = advanceCare([{...employee, career:{request}}, peer], [], [], 91, false);
+  expect(missedRequest(employees[1],employees,92)).toBeUndefined();
+  expect(missedRequest(employees[0],[employees[0]],92)).toBeUndefined();
+  game.setState({employees,daysPlayed:92,money:749});
+  expect(state().respond("a",70,"accept",true)).toBe(false);
+  game.setState({money:750});
+  expect(state().respond("a",70,"accept",true)).toBe(true);
+  expect(state().money).toBe(0);
+  expect(state().employees.every(e=>e.career?.lastConflict===92)).toBe(true);
+});
+
+it("leaves room for professional development between large-team pay reviews", () => {
+  const roster: Employee[] = Array.from({length:42}, (_,i)=>({...employee,id:String(i),
+    career:{reviewed:1,lastTopic:"leave",lastAsk:100}}));
+  roster[0].career = {lastAsk:300,lastPayAsk:300,lastTopic:"raise"};
+  const next = (day:number) => advanceCare(roster,[],[],day,false).employees.find(e=>e.career?.request)?.career?.request;
+  expect(next(314)?.kind).toBe("workshop");
+  expect(next(341)?.kind).toBe("workshop");
+  expect(next(342)?.kind).toBe("raise");
 });

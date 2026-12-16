@@ -1,7 +1,7 @@
 import { BoxGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Raycaster, Vector3 } from "three";
 import { expect, it } from "vitest";
 import { OfficeObjects } from "./officeObjects";
-import { batchOffice, deskZones } from "./teamLife";
+import { batchOffice, deskZones, OfficeFloor } from "./teamLife";
 import { officeLayouts } from "../data/officeLayouts";
 import { stageTeam, type Seat } from "./routines";
 import { officePaths } from "./officePaths";
@@ -72,4 +72,26 @@ it("animates batched furniture while preserving area picking at the new position
   ray.layers.enable(1);
   expect(ray.intersectObject(zone)[0].object.parent).toBe(zone);
   assets.dispose(room);
+});
+
+it("skips hidden floors, updating animated chairs and picking transforms on return", () => {
+  const floor = new OfficeFloor();
+  const assets = new OfficeObjects();
+  const chair = assets.group(floor,0,0);
+  for(let i=0;i<3;i++)assets.box(chair,i,1,0,.5,1,.5,"#ee4422");
+  assets.animate(chair,t=>{chair.position.x=t;});
+  const sync = batchOffice(floor);
+  floor.visible=false;
+  assets.tick(5);
+  floor.updateMatrixWorld(true);
+  expect(chair.matrixWorld.elements[12]).toBe(0);
+  floor.visible=true;
+  sync();
+  floor.updateMatrixWorld(true);
+  const matrix = new Matrix4();
+  const batch = floor.children.find(n=>n instanceof InstancedMesh) as InstancedMesh;
+  batch.getMatrixAt(0,matrix);
+  expect(matrix.elements[12]).toBe(5);
+  expect(chair.matrixWorld.elements[12]).toBe(5);
+  assets.dispose(floor);
 });

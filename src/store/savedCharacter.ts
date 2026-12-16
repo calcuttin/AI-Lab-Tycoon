@@ -37,9 +37,10 @@ export function savedCharacter(person: Employee): Employee {
     },
     career: career && {
       ...fields(career, 'dispute', 'leaveUntil', 'level', 'promotedAt', 'reviewed', 'rested',
-        'lastOpportunity', 'lastConflict', 'lastAsk', 'lastTopic', 'strain', 'grievance'),
+        'lastOpportunity', 'lastConflict', 'lastAsk', 'lastPayAsk', 'lastTopic', 'strain', 'grievance'),
       mediated: career.mediated && Object.fromEntries(Object.entries(career.mediated).filter(([, day]) => Number.isFinite(day))),
       request: career.request && fields(career.request, 'kind', 'opened', 'due', 'line', 'peerId', 'answer', 'reason'),
+      missed: career.missed && fields(career.missed, 'kind', 'opened', 'due', 'line', 'peerId', 'answer'),
       response: career.response && fields(career.response, 'day', 'text'),
     },
   };

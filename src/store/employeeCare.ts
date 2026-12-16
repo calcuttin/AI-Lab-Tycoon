@@ -27,6 +27,8 @@ export type Request = {
 };
 export type Career = {
   request?: Request;
+  missed?: Request;
+  lastPayAsk?: number;
   dispute?: string;
   leaveUntil?: number;
   level?: number;
@@ -120,6 +122,9 @@ export function optionsFor(e: Employee, req: Request): Option[] {
   }
 }
 
+const concerns = { workshop: "the workshop", talk: "the conference", raise: "my pay", promotion: "my career here", conflict: "the tension on our team", leave: "getting time off", notice: "my workload" };
+const missedReply = (kind: Topic) => "I never heard back about " + concerns[kind] + ".";
+
 function settle(person: Employee, req: Request, decision: Decision | "missed", day: number, peer?: Employee): Employee {
   const full = decision === "accept";
   const refused = decision === "decline" || decision === "missed";
@@ -127,6 +132,8 @@ function settle(person: Employee, req: Request, decision: Decision | "missed", d
   const offer = kind === "notice" ? retention(person, req.reason) : undefined;
   const e = full && (kind === "promotion" || offer && req.reason === "promotion") ? promoted(person) : person;
   const c: Career = { ...e.career, request: undefined, dispute: undefined, lastAsk: day, lastTopic: kind };
+  // Only the person who raised a conflict owns the follow-up.
+  c.missed = decision === "missed" && req.peerId !== e.id ? req : undefined;
   const life = lifeOf(e);
   const delta = decision === "missed" ? -14 : refused ? -8 : full ? 8 : 2;
   c.strain = clamp((c.strain ?? 0) + (decision === "missed" ? 52 : refused ? 32 : full ? -60 : -20));
@@ -136,7 +143,6 @@ function settle(person: Employee, req: Request, decision: Decision | "missed", d
     c.lastOpportunity = day;
     if (full) c.leaveUntil = day + opportunity.days;
   }
-  const concern = { workshop: "the workshop", talk: "the conference", raise: "my pay", promotion: "my career here", conflict: "the tension on our team", leave: "getting time off", notice: "my workload" }[kind];
   c.grievance = refused && kind !== "notice" ? (kind === "workshop" || kind === "talk" ? "morale" : kind) : undefined;
   const bonds = { ...life.bonds };
   if (peer) {
@@ -151,8 +157,8 @@ function settle(person: Employee, req: Request, decision: Decision | "missed", d
     c.rested = day;
   }
   const salary = e.salary + raise(e, percent);
-  const text = decision === "missed" ? "I never heard back about " + concern + "."
-    : refused ? "We talked about " + concern + ", but nothing changed."
+  const text = decision === "missed" ? missedReply(kind)
+    : refused ? "We talked about " + concerns[kind] + ", but nothing changed."
     : offer ? "I’m staying. " + (offer.cost ? "I’m glad we’re getting outside help." : offer.days ? "I’ll be back on day " + (day + offer.days + 1) + "." : "Thanks for recognizing my work. I’m now on " + dollars(salary) + " a month.")
     : peer ? (full ? "The mediator helped me see " + firstName(peer) + "’s side." : firstName(peer) + " and I agreed to review changes together.")
     : kind === "workshop" ? (full ? "I’m off to practice " + sessions[e.role] + ". I’ll share my notes when I get back." : "I’ll work through the recordings at my desk.")
@@ -188,10 +194,33 @@ function resolve(state: StaffState, e: Employee, req: Request, decision: Decisio
     p === peer ? settle(peer, req, decision, state.daysPlayed, e) : p) };
 }
 
-export function decide(state: StaffState & { money: number; reputation: number }, id: string, opened: number, choice: Decision) {
+export const followUpDays = 120;
+export function missedRequest(e: Employee, staff: Employee[], day: number): Request | undefined {
+  const c = e.career;
+  const available = (career?: Career) => !career?.request && !career?.dispute && !career?.leaveUntil;
+  if (!c?.response || !available(c)) return;
+  const { day: due, text } = c.response;
+  const kind = c.lastTopic;
+  if (!kind || kind === "notice" || !Object.hasOwn(topics, kind) || day < due || day >= due + followUpDays) return;
+  // Older saves recorded only the reply. Never infer a conflict partner.
+  if (!c.missed) {
+    if (kind === "conflict" || text !== missedReply(kind) || c.lastAsk !== due) return;
+    return { kind, line: text, opened: due - 21, due };
+  }
+  const req = c.missed;
+  if (req.kind !== kind || req.due !== due || req.opened >= due) return;
+  if (kind === "conflict") {
+    const peer = staff.find(p => p.id === req.peerId && p !== e);
+    if (!peer || !available(peer.career) || peer.career?.lastConflict !== due || peer.career.lastAsk !== due) return;
+  } else if (req.peerId !== undefined) return;
+  return req;
+}
+
+export function decide(state: StaffState & { money: number; reputation: number }, id: string, opened: number, choice: Decision, late = false) {
   const e = state.employees.find(p => p.id === id);
-  const req = e?.career?.request;
-  if (!e || !req || req.opened !== opened || state.daysPlayed >= req.due) return;
+  if (!e) return;
+  const req = late ? missedRequest(e, state.employees, state.daysPlayed) : e.career?.request;
+  if (!req || req.opened !== opened || (late ? choice === "decline" : state.daysPlayed >= req.due)) return;
   const option = optionsFor(e, req).find(o => o.choice === choice);
   if (!option || (option.cost ?? 0) > state.money) return;
   return { ...resolve(state, e, req, choice),
@@ -199,7 +228,7 @@ export function decide(state: StaffState & { money: number; reputation: number }
     money: state.money - (option.cost ?? 0) };
 }
 
-function proposal(e: Employee, state: StaffState, crunch: boolean): Request | undefined {
+function proposal(e: Employee, state: StaffState, crunch: boolean, payWindow: boolean): Request | undefined {
   const c = e.career ?? {};
   if (c.request || c.dispute || c.leaveUntil) return;
   const day = state.daysPlayed;
@@ -235,8 +264,11 @@ function proposal(e: Employee, state: StaffState, crunch: boolean): Request | un
     return ask("promotion", c.level ? "I’ve shipped " + (life.launches - (c.promotedAt ?? 0)) + " products since my last promotion. Could I step up to " + jobTitle(promoted(e)) + "?"
       : "I’ve helped ship " + life.launches + (life.launches === 1 ? " product" : " products") + ". I’d like to take on more responsibility as " + jobTitle(promoted(e)) + ".");
   // When both are due, rotate the topic so a large team still gets pay reviews.
-  const payDue = day - (c.reviewed ?? joined) >= (c.reviewed === undefined ? 42 : e.morale >= 70 ? 180 : 110) + offset;
-  if (day - (c.rested ?? joined) >= 82 + offset && !(payDue && c.lastTopic === "leave")) return ask("leave", [
+  const payDue = payWindow && day - (c.reviewed ?? joined) >= (c.reviewed === undefined ? 42 : e.morale >= 70 ? 180 : 110) + offset;
+  const developmentDue = tenure >= 60 + offset && c.reviewed !== undefined &&
+    day - (c.lastOpportunity ?? -200) >= 150 + offset && (life.launches > 0 || e.skills[skill[e.role]] < 10);
+  const rotate = state.employees.length >= 8 && developmentDue && c.lastTopic === "leave";
+  if (day - (c.rested ?? joined) >= 82 + offset && !(payDue && c.lastTopic === "leave") && !rotate) return ask("leave", [
     "I’d like to spend a week with my family. Can we arrange cover for me?",
     "My friends are planning a hiking trip. Can I take next week off to join them?",
     "I’m moving apartments. Could I take a week off to get settled?",
@@ -249,7 +281,7 @@ function proposal(e: Employee, state: StaffState, crunch: boolean): Request | un
       ? "I’ve taken on more work on " + job.name + ". Could we revisit my " + dollars(e.salary) + " monthly salary and discuss a 10% raise?"
       : "Could we review my pay? I’m on " + dollars(e.salary) + " a month. A 10% raise would make a real difference.");
   // Keep development opportunities behind time off, compensation and urgent needs.
-  if (tenure < 60 + offset || c.reviewed === undefined || day - (c.lastOpportunity ?? -200) < 150 + offset) return;
+  if (!developmentDue) return;
   const subject = sessions[e.role];
   const canSpeak = life.launches > 0;
   const canTrain = e.skills[skill[e.role]] < 10;
@@ -265,6 +297,7 @@ export function advanceCare(staff: Employee[], projects: Project[], departures: 
   const events: string[] = [];
   const employees = staff.map(e => {
     const c = { ...e.career };
+    if (c.missed && day >= c.missed.due + followUpDays) c.missed = undefined;
     if (c.leaveUntil && day >= c.leaveUntil) {
       c.leaveUntil = undefined;
       events.push(e.name + " returned from leave.");
@@ -288,8 +321,12 @@ export function advanceCare(staff: Employee[], projects: Project[], departures: 
   const last = state.employees.reduce<Career>((recent, e) =>
     (e.career?.lastAsk ?? -100) > (recent.lastAsk ?? -100) ? e.career! : recent, {});
   const elapsed = day - (last.lastAsk ?? -100);
+  // Reserve intervening slots for other topics. Track opening day even
+  // if the employee has since raised a different concern.
+  const payWindow = size < 8 || state.employees.every(({ career: c }) =>
+    day - (c?.lastPayAsk ?? (c?.lastTopic === "raise" ? c.lastAsk : undefined) ?? -Infinity) >= interval * 3);
   const queue = state.employees.map(e => {
-    const req = proposal(e, state, crunch);
+    const req = proposal(e, state, crunch, payWindow);
     const urgent = req?.kind === "leave" && lifeOf(e).energy < 35;
     const wait = req?.kind === "notice" ? 0 : urgent ? 5 : interval;
     // Give variety a small weight without starving an older request.
@@ -302,8 +339,9 @@ export function advanceCare(staff: Employee[], projects: Project[], departures: 
   if (req) {
     events.push(e.name + " · " + topics[req.kind] + " · See Team");
     state.employees = state.employees.map(p => p === e
-      ? { ...p, career: { ...p.career, request: req, dispute: req.peerId, lastAsk: day, lastTopic: req.kind } }
-      : p.id === req.peerId ? { ...p, career: { ...p.career, dispute: e.id, lastAsk: day, lastTopic: req.kind } } : p);
+      ? { ...p, career: { ...p.career, missed: undefined, request: req, dispute: req.peerId, lastAsk: day,
+          lastPayAsk: req.kind === "raise" ? day : p.career?.lastPayAsk, lastTopic: req.kind } }
+      : p.id === req.peerId ? { ...p, career: { ...p.career, missed: undefined, dispute: e.id, lastAsk: day, lastTopic: req.kind } } : p);
   }
   return { ...state, events, pause: req?.kind === "notice" };
 }

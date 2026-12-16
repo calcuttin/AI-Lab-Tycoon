@@ -64,6 +64,15 @@ export function personalDesk(o:OfficeObjects,desk:THREE.Group,person:Staff[numbe
   }
 }
 
+// Three skips hidden objects during drawing but still walks their whole
+// hierarchy for transforms. Refresh a cutaway floor when it reappears.
+// Explicit updateWorldMatrix calls (routing and world positions) still work.
+export class OfficeFloor extends THREE.Group {
+  override updateMatrixWorld(force?: boolean) {
+    if (this.visible) super.updateMatrixWorld(force);
+  }
+}
+
 // Batch the opaque, repeated primitives. The originals remain on the picking
 // layer with their parent transforms, so individual slots are still selectable.
 export function batchOffice(room: THREE.Group, roots:THREE.Object3D[]=[room]) {
@@ -95,6 +104,7 @@ export function batchOffice(room: THREE.Group, roots:THREE.Object3D[]=[room]) {
     buckets.get(key)!.push(node);
   });
   const groups: { batch: THREE.InstancedMesh; moving: { mesh: THREE.Mesh; index: number; scale: THREE.Vector3 }[] }[] = [];
+  const motionRoots = new Set<THREE.Object3D>();
   const matrix = new THREE.Matrix4();
   for (const meshes of buckets.values()) {
     if (meshes.length < 3) continue;
@@ -120,7 +130,10 @@ export function batchOffice(room: THREE.Group, roots:THREE.Object3D[]=[room]) {
       mesh.layers.set(1);
       let part: THREE.Object3D | null = mesh;
       while (part && !part.userData.moving) part = part.parent;
-      if (part) moving.push({ mesh, index, scale });
+      if (part) {
+        motionRoots.add(part);
+        moving.push({ mesh, index, scale });
+      }
     }
     if(room.userData.exterior)batch.userData.exterior=true;
     room.add(batch);
@@ -131,7 +144,9 @@ export function batchOffice(room: THREE.Group, roots:THREE.Object3D[]=[room]) {
     }
   }
   return () => {
-    room.updateMatrixWorld();
+    // The renderer updates the complete visible scene after syncing.
+    // Only animated instance sources need fresh transforms before that.
+    for (const part of motionRoots) part.updateWorldMatrix(true, true);
     for (const { batch, moving } of groups) {
       for (const { mesh, index, scale } of moving) batch.setMatrixAt(index, matrix.multiplyMatrices(local,mesh.matrixWorld).scale(scale));
       batch.instanceMatrix.needsUpdate = true;
