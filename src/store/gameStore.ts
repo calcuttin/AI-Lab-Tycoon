@@ -1,8 +1,10 @@
+import { chooseStrategy, restoreApplied, restoreStrategy, strategyProgress, studyCost, studyWork,
+  type Applied, type Route, type Strategy } from './strategy';
 import { restoreTrial, studyDay, trials, trialTerms, type Trial, type TrialKind } from './researchTrials';
 import { eventHire, hasSeat, onBreak, staffingPlan, withHire } from './eventStaffing';
 import { cleanProductName, restoreProductNames, suggestProductName } from './productNames';
 import { labSchedule, researchCount } from './labSchedule';
-import { launchProjection, productSales, growSubscriptions, markets, rolloutTerms } from './demand';
+import { launchProjection, productSales, growSubscriptions, markets, readyRollouts, rolloutQuote } from './demand';
 import { salesGoal, leaseTerms, recurringIncome, settleCash, bridgeTerms, garageSubscriptions } from './operations';
 import { travelSession } from "./officeTravel";
 import { workspaceFor, type Workspace } from "../data/workspace";
@@ -35,6 +37,7 @@ import { playSound } from '../systems/audio';
 import { emitNotification, showNotification, triggerParticleEffect, type NotificationPayload } from '../systems/feedback';
 import { computeProjectDailyProgress } from './projectProgress';
 import { BALANCE } from '../data/balance';
+import { shiftLength } from '../data/contractCrew';
 import { getInitialContracts, contractStaffing, refreshContracts, type Contract } from '../data/contracts';
 import { achievements } from '../data/achievements';
 import { storyMilestones, type StoryMilestone } from '../data/characters';
@@ -137,6 +140,7 @@ export interface Competitor {
 export interface ShippedProduct {
   // Absent on releases shipped before the subscription economy.
   type?: string;
+  refinements?: number;
   customers?: number;
   launchCustomers?: number;
   launchDay?: number;
@@ -184,6 +188,7 @@ type ProjectUpdateResult = {
 };
 
 type ResearchUpdateResult = {
+  appliedRate: number;
   researchNodes: ResearchNode[];
   newlyCompletedResearch: string[];
 };
@@ -237,7 +242,7 @@ type RandomEventResult = {
 export function updateContractsForDay(
   contracts: Contract[],
   newDaysPlayed: number,
-  state: Pick<GameState, 'employees' | 'projects' | 'researchNodes' | 'founder' | 'totalContractsCompleted'>,
+  state: Pick<GameState, 'employees' | 'projects' | 'researchNodes' | 'founder' | 'totalContractsCompleted'> & Partial<Pick<GameState, 'applied'>>,
 ): { contracts: Contract[]; completedCount: number; revenue: number } {
   let completedCount = 0;
   let revenue = 0;
@@ -246,10 +251,12 @@ export function updateContractsForDay(
     if (contract.status !== 'active') return contract;
     const acceptedOnDay = contract.acceptedOnDay ?? newDaysPlayed - 1;
     const elapsed = newDaysPlayed - acceptedOnDay;
-    const { rate } = contractStaffing(contract, state);
+    const { rate, assigned } = contractStaffing(contract, state);
     const worked = rate > 0 && elapsed > 0 && elapsed <= contract.deadline && contract.lastWorkedOnDay !== newDaysPlayed;
     const progress = contract.progress + (worked ? rate : 0);
-    const next = { ...contract, acceptedOnDay, progress,
+    const shiftDays = ((contract.shiftDays ?? 0) + Number(worked)) % shiftLength;
+    const next = { ...contract, acceptedOnDay, progress, shiftDays,
+      crewIds: !worked ? contract.crewIds : shiftDays ? assigned.map(e => e.id) : undefined,
       lastWorkedOnDay: worked ? newDaysPlayed : contract.lastWorkedOnDay };
     if (worked && progress + 1e-8 >= contract.workRequired) {
       completedCount += 1;
@@ -736,7 +743,7 @@ export function updateResearchForDay(
     .filter(node => node.completed && !state.unlockedTechnologies.includes(node.id))
     .map(node => node.id);
   const unlockedResearch = unlockResearch(updatedResearch, [...state.unlockedTechnologies, ...newlyCompletedResearch]);
-  return { researchNodes: unlockedResearch, newlyCompletedResearch };
+  return { researchNodes: unlockedResearch, newlyCompletedResearch, appliedRate: assignments.get('applied')?.rate ?? 0 };
 }
 
 export interface GameState {
@@ -745,6 +752,10 @@ export interface GameState {
   money: number;
   reputation: number;
   researchPoints: number;
+  applied: Applied | null;
+  startRefinement: (productId: string) => boolean;
+  strategy: Strategy;
+  setStrategy: (threshold: number, route: Route) => boolean;
   
   // Time
   currentDate: Date;
@@ -759,6 +770,7 @@ export interface GameState {
   setQuietReports: (quiet: boolean) => void;
   takeBridge: () => boolean;
   repayDebt: () => void;
+  rollOutProducts: (ids: string[], express?: boolean) => boolean;
   rollOutProduct: (id: string, express?: boolean) => boolean;
   takeCompanyPublic: () => boolean;
   cancelRoadshow: () => void;
@@ -1189,6 +1201,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
   money: 100000,
   debt: 0, bridgeUsed: false, leaseStart: 0, daySeconds: 24, lastReport: null, quietReports: false,
   reputation: 0,
+  applied: null, strategy: { completed: 0 },
   researchPoints: 0,
   currentDate: initialDate,
   gameSpeed: 1,
@@ -1298,18 +1311,22 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     return true;
   },
 
-  rollOutProduct: (id, express = false) => {
+  rollOutProduct: (id, express) => get().rollOutProducts([id], express),
+
+  rollOutProducts: (ids, express = false) => {
     const state = get();
-    const product = state.shippedProducts.find(p => p.id === id);
-    const terms = product && rolloutTerms(product, state.daysPlayed, state.totalRevenueEver);
-    if (!terms?.ready || state.debt) return false;
-    const cost = express ? terms.expressCost : terms.cost;
+    const selected = new Set(ids);
+    if (state.debt || !ids.length || selected.size !== ids.length) return false;
+    const items = readyRollouts(state.shippedProducts.filter(p => selected.has(p.id)), state.daysPlayed, state.totalRevenueEver);
+    if (items.length !== ids.length) return false;
+    const { cost } = rolloutQuote(items, express);
     if (state.money < cost) return false;
-    const duration = express ? terms.expressDays : terms.duration;
+    const launches = new Map(items.map(({ product, terms }) => [product, {
+      level: terms.level, day: state.daysPlayed, duration: express ? terms.expressDays : terms.duration,
+    }]));
     set({
       money: state.money - cost,
-      shippedProducts: state.shippedProducts.map(p => p !== product ? p :
-        { ...p, rollout: { level: terms.level, day: state.daysPlayed, duration } }),
+      shippedProducts: state.shippedProducts.map(p => launches.has(p) ? { ...p, rollout: launches.get(p) } : p),
     });
     get().saveGame();
     return true;
@@ -1364,7 +1381,12 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       })
       .map((type) => type.id);
     
-    const catalog = growSubscriptions(state.shippedProducts, newDaysPlayed, state.competitors);
+    const applied = state.applied && { ...state.applied,
+      progress: Number((state.applied.progress + researchResult.appliedRate).toFixed(5)) };
+    const finished = applied && applied.progress >= studyWork
+      ? state.shippedProducts.find(p => p.id === applied.productId) : undefined;
+    const catalog = growSubscriptions(state.shippedProducts, newDaysPlayed, state.competitors).map(product =>
+      product.id === finished?.id ? { ...product, refinements: (product.refinements ?? 0) + 1 } : product);
     const dailyChallengeProgress = {
       ...state.dailyChallengeProgress,
       ship_products: (state.dailyChallengeProgress.ship_products ?? 0) + launches.length,
@@ -1447,10 +1469,18 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     });
     
     // Company phase check (reputation from phase reward added to challengeRep below)
-    const settlement = settleCash(newMoney + challengeMoney, state.debt, totalRevenue + challengeMoney);
+    const objective = strategyProgress({
+      strategy: state.strategy, daysPlayed: newDaysPlayed, employees: updatedEmployees,
+      totalContractsCompleted: state.totalContractsCompleted + contractResult.completedCount,
+      shippedProducts: [...catalog, ...launches],
+    });
+    const prize = objective?.reward;
+    // Objective grants can pay bills, but cannot unlock a market or a lease.
+    const awards = challengeMoney + (prize?.money ?? 0);
+    const settlement = settleCash(newMoney + awards, state.debt, totalRevenue + awards);
     const designBonus = state.founder?.origin === 'designer' ? 3 * completedProjects.length : 0;
     const labBonus = state.founder?.origin === 'academic' ? 3 * newlyCompletedResearch.length : 0;
-    const repSoFar = state.reputation + reputationGain + challengeRep + designBonus;
+    const repSoFar = state.reputation + reputationGain + challengeRep + designBonus + (prize?.rep ?? 0);
     const phaseTransition = computePhaseTransition(
       state.companyPhase,
       state.totalRevenueEver + totalRevenue,
@@ -1493,6 +1523,9 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     const labNews = unlockedResearch.flatMap((node, index) =>
       node.trial?.remaining === 0 && state.researchNodes[index].trial?.remaining
         ? [node.name + ' · ' + trials[node.trial.kind].name + ' complete. Study accelerated.'] : []);
+    if (finished) labNews.push(finished.name + ' refined · Higher subscription income from tomorrow.');
+    if (objective?.reward) labNews.push(objective.objective.name + ' complete · +' + objective.reward.rep + ' rep · ' +
+      (objective.reward.points ? '+' + objective.reward.points + ' research points' : '+$' + objective.reward.money.toLocaleString()));
     const clientNews = contractResult.contracts.filter(c => c.closedOnDay === newDaysPlayed).map(c =>
       c.status === 'completed' ? `${c.client} paid $${c.reward.toLocaleString()}` : `${c.client} · contract expired`);
     const goal = salesGoal(state.office.size, state.totalRevenueEver);
@@ -1536,7 +1569,9 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       employees: settlement.shortfall ? updatedEmployees.map(e => ({ ...e, morale: Math.max(0, e.morale - 12) })) : updatedEmployees,
       money: settlement.money, debt: settlement.debt,
       reputation: newReputation,
-      researchPoints: state.researchPoints + labBonus,
+      strategy: objective?.reward ? { completed: objective.objective.threshold } : state.strategy,
+      applied: finished ? null : applied,
+      researchPoints: state.researchPoints + labBonus + (prize?.points ?? 0),
       unlockedProjectTypes: uniqueUnlockedTypes,
       unlockedTechnologies: uniqueUnlockedTech,
       totalProjectsCompleted: state.totalProjectsCompleted + completedProjects.length,
@@ -1806,6 +1841,24 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     }
     set({ projects: projects.map(p => p.id === id ? { ...p, ...updates } : p) });
     get().saveGame();
+  },
+
+  setStrategy: (threshold, route) => {
+    const strategy = chooseStrategy(get(), threshold, route);
+    if (!strategy) return false;
+    set({ strategy });
+    get().saveGame();
+    return true;
+  },
+
+  startRefinement: (productId) => {
+    const state = get();
+    if (state.applied || state.researchPoints < studyCost || !researchCount(state) ||
+        !state.researchNodes.length || state.researchNodes.some(n => !n.completed) ||
+        !state.shippedProducts.some(p => p.id === productId)) return false;
+    set({ applied: { productId, progress: 0 }, researchPoints: state.researchPoints - studyCost });
+    get().saveGame();
+    return true;
   },
 
   startTrial: (nodeId, kind) => {
@@ -2482,6 +2535,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       debt: state.debt, bridgeUsed: state.bridgeUsed, leaseStart: state.leaseStart, daySeconds: state.daySeconds,
       lastReport: state.lastReport, quietReports: state.quietReports,
       reputation: state.reputation,
+      applied: state.applied, strategy: state.strategy,
       researchPoints: state.researchPoints,
       currentDate: state.currentDate.toISOString(),
       employees: state.employees.map(savedCharacter),
@@ -2556,6 +2610,8 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
         daySeconds: data.daySeconds === 24 ? 24 : 1,
         lastReport: restoreReport(data.lastReport ?? data.monthlyReport, data.dailyLogs?.[0]), quietReports: !!data.quietReports,
         reputation: data.reputation,
+        applied: restoreApplied(data.applied, data.shippedProducts ?? []),
+        strategy: restoreStrategy(data.strategy),
         researchPoints: Math.max(0, data.researchPoints ?? 0),
         currentDate: new Date(data.currentDate),
         conversationId: null,
@@ -2656,6 +2712,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       money: 100000,
       debt: 0, bridgeUsed: false, leaseStart: 0, daySeconds: get().daySeconds, lastReport: null, quietReports: false,
       reputation: 0,
+      applied: null, strategy: { completed: 0 },
       researchPoints: 0,
       currentDate: initialDate,
       gameSpeed: 1,

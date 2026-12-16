@@ -1,3 +1,4 @@
+import { shiftLength } from '../data/contractCrew';
 import { useState } from 'react';
 import { useGameStore } from '../store/gameStore';
 import { contractStaffing, type Contract } from '../data/contracts';
@@ -12,11 +13,13 @@ function Brief({ contract, busy }: { contract: Contract; busy: boolean }) {
   const employees = useGameStore(s => s.employees);
   const projects = useGameStore(s => s.projects);
   const researchNodes = useGameStore(s => s.researchNodes);
+  const applied = useGameStore(s => s.applied);
   const founder = useGameStore(s => s.founder);
   const day = useGameStore(s => s.daysPlayed);
+  const shiftLeft = shiftLength - (contract.shiftDays ?? 0);
   const active = contract.status === 'active';
   const { requiredSkills: skills, reward, deadline, workRequired, progress, acceptedOnDay } = contract;
-  const { days: estimate, gaps, assigned } = contractStaffing(contract, { employees, projects, researchNodes, founder });
+  const { days: estimate, gaps, assigned } = contractStaffing(contract, { employees, projects, researchNodes, founder, applied });
   const remaining = deadline - (day - (acceptedOnDay ?? day));
   const atRisk = estimate > remaining;
   const ready = !busy && !atRisk;
@@ -34,6 +37,7 @@ function Brief({ contract, busy }: { contract: Contract; busy: boolean }) {
         `Staff skills · Dev ${skills.development} · Research ${skills.research} · Creativity ${skills.creativity}`}</p>
       <footer>
         {active && <>
+          <p>Automatic rotation · {shiftLeft} {shiftLeft === 1 ? 'workday' : 'workdays'} until crew review</p>
           <progress aria-label="Work delivered" max={workRequired} value={progress} />
           <p>{Math.floor(progress * 100 / workRequired)}% delivered · {days(remaining)} left</p>
         </>}

@@ -1,3 +1,4 @@
+import { BulkRollout } from './ExpansionOptions';
 import { founderId } from "../data/contributors";
 import { useContributors } from "../hooks/useContributors";
 import { launchIncome } from "../store/valley";
@@ -170,6 +171,7 @@ export default function ProjectsPanel({ navigate }: { navigate?: (view: View) =>
           <Button variant="primary" icon="play" onClick={() => useGameStore.getState().togglePause()}>Play simulation</Button>
         </div>
       )}
+      <BulkRollout />
       <div className="project-rival">
         <RivalChallenge brief />
         <OfferNotice />
@@ -211,6 +213,7 @@ export default function ProjectsPanel({ navigate }: { navigate?: (view: View) =>
                 <small>Launched {new Date(product.unlockedAt).toLocaleDateString("en-US")}
                   {product.quality != null && ` · ${product.quality.toFixed(1)}/10 quality`}
                   {product.launchRevenue != null && ` · $${product.launchRevenue.toLocaleString()} at launch`}
+                  {!!product.refinements && ` · ${product.refinements} lab improvements`}
                   {product.customers != null && ` · ${product.customers.toLocaleString()} subscribers`}
                 </small>
               </div>

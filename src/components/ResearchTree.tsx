@@ -1,3 +1,4 @@
+import { AppliedLab } from './ExpansionOptions';
 import ResearchTrial from './ResearchTrial';
 import { calculateUpgradeBonuses, researchBoost, useGameStore } from '../store/gameStore';
 import { labSchedule, researchCount } from '../store/labSchedule';
@@ -15,6 +16,8 @@ export default function ResearchTree({ navigate }: { navigate: (view: View) => v
   const bonus = useGameStore(s => calculateUpgradeBonuses(s.office.installedUpgrades ?? []).research);
   const paused = useGameStore(s => s.isPaused);
   const { assignments, labBonus } = labSchedule(workload, bonus);
+  const lead = assignments.get('applied') ?? (workload.applied ? undefined :
+    labSchedule(workload, bonus, 'applied').assignments.get('applied'));
   const funded = nodes.filter(n => !n.completed && n.progress > 0);
   const canStaff = funded.length < capacity;
   const complete = nodes.filter(n => n.completed);
@@ -45,6 +48,7 @@ export default function ResearchTree({ navigate }: { navigate: (view: View) => v
           <Button variant="primary" icon="play" onClick={() => useGameStore.getState().togglePause()}>Play simulation</Button>
         </div>
       )}
+      {complete.length === nodes.length && <AppliedLab lead={lead?.person.name} rate={lead?.rate ?? 0} />}
       <div className="lab-grid">
         {[...nodes].sort((a, b) => priority(a) - priority(b)).map(node => {
           const active = funded.includes(node);

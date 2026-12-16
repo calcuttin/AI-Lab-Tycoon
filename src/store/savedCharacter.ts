@@ -30,7 +30,7 @@ export function savedCharacter(person: Employee): Employee {
     traits: (person.traits ?? []).filter(trait => typeof trait === 'string'),
     experience: experience && fields(experience, 'school', 'field', 'community', 'formerStartup', 'previousWork'),
     life: life && {
-      ...fields(life, 'joined', 'energy', 'launches'),
+      ...fields(life, 'joined', 'lastClientDay', 'energy', 'launches'),
       bonds: Object.fromEntries(Object.entries(life.bonds).filter(([, score]) => Number.isFinite(score))),
       memories: life.memories.map(memory => fields(memory, 'day', 'text', 'friendId')),
       checkIn: life.checkIn && fields(life.checkIn, 'day', 'reply', 'choice', 'peerId'),

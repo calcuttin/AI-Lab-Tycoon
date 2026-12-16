@@ -1,3 +1,4 @@
+import { objectiveFor } from '../src/store/strategy';
 import { staffingPlan } from '../src/store/eventStaffing';
 import { trialOffer } from '../src/store/researchTrials';
 // Run the daily game loop with the same choices available to a player. No state
@@ -54,7 +55,7 @@ function begin(seed, funded, origin, cautious, name) {
 function play(seed, funded, origin, approach) {
   const offices = {house:null,small:null,half:null,medium:null,large:null,building:null,campus:null};
   const stats = { seed, origin, funded, approach, first:null, growth:null, scale:null, unicorn:null, ipo:null,
-    shortfalls:0, peakDebt:0, stops90:0, care:0, skylineCare:0, pilots:0, compute:0, reloads:0, firstYearLaunches:0, cash365:0,
+    shortfalls:0, peakDebt:0, stops90:0, care:0, skylineCare:0, towerCare:0, batches:0, objectives:0, refinements:0, pilots:0, compute:0, reloads:0, firstYearLaunches:0, cash365:0,
     lastStudy:0, lastLaunch:0, regional:null, national:null, international:null, enterprise:null, licensing:null,
     restaffed:0, houseSales:0, houseDaysPaid:0, houseSubscriptions:0, coworkingSales:0 };
   const markets=['regional','national','international','enterprise','licensing'];
@@ -113,6 +114,7 @@ function play(seed, funded, origin, approach) {
         if(!req)continue;
         stats.care++;
         if(game().office.size==='large')stats.skylineCare++;
+        if(game().office.size==='building')stats.towerCare++;
         const response=req.kind==='raise' && cautious?'compromise':'accept';
         if(!game().respond(person.id,req.opened,response))game().respond(person.id,req.opened,'compromise');
       }
@@ -147,15 +149,30 @@ function play(seed, funded, origin, approach) {
         game().startTrial(node.id,kind);
         if(game().researchNodes.find(n=>n.id===node.id).trial?.remaining)stats[kind==='client'?'pilots':'compute']++;
       }
+      if(!cautious){
+        const offer=objectiveFor(game());
+        if(offer && !game().strategy.active){
+          const lab=[10,16,20,24,35,40].includes(offer.threshold);
+          if(!game().setStrategy(offer.threshold,lab?'lab':'growth'))throw Error('Stale company objective');
+        }
+        if(!game().applied && game().researchPoints>=8 && game().researchNodes.every(n=>n.completed)){
+          const product=game().shippedProducts.find(p=>!p.refinements) ?? game().shippedProducts[0];
+          if(product)game().startRefinement(product.id);
+        }
+      }
       if(d%10===0){
         const {money,shippedProducts,totalRevenueEver}=game();
-        const rollout = shippedProducts.map(p=>({p,t:rolloutTerms(p,d,totalRevenueEver)}))
+        const options = shippedProducts.map(p=>({p,t:rolloutTerms(p,d,totalRevenueEver)}))
           .filter(({t})=>t?.ready && money>t.cost+Math.max(30000,financeForecast(game()).overhead))
-          .sort((a,b)=>b.t.income-a.t.income)[0];
+          .sort((a,b)=>b.t.income-a.t.income);
+        const rollout=options[0];
         if(rollout){
           const express=funded && !cautious && money > rollout.t.expressCost + 2*financeForecast(game()).overhead;
-          if (!game().rollOutProduct(rollout.p.id,express))throw Error('Market terms disagree with store');
-          stats[markets[rollout.t.level-1]]??=d;
+          const group=!cautious && totalRevenueEver>=7500000 &&
+            options.reduce((sum,o)=>sum+(express?o.t.expressCost:o.t.cost),0)+2*financeForecast(game()).overhead<money ? options : [rollout];
+          if (!game().rollOutProducts(group.map(o=>o.p.id),express))throw Error('Market terms disagree with store');
+          if(group.length>1)stats.batches++;
+          for(const item of group)stats[markets[item.t.level-1]]??=d;
         }
       }
       if(sweep && offices.campus && exitTerms(game()).canList)game().takeCompanyPublic();
@@ -163,8 +180,11 @@ function play(seed, funded, origin, approach) {
     prompts();
     const beforeDebt=game().debt;
     const studies=game().unlockedTechnologies.length;
+    const before=game();
     game().advanceDay();
     const s=game();
+    if(s.strategy.completed!==before.strategy.completed)stats.objectives++;
+    if(before.applied && !s.applied)stats.refinements++;
     if(s.daysPlayed!==d+1)throw Error('Clock stopped at '+d);
     if(s.money<0||!Number.isFinite(s.money))throw Error('Invalid funds');
     if(s.debt>beforeDebt)stats.shortfalls++;
@@ -186,6 +206,8 @@ function play(seed, funded, origin, approach) {
       const before=game();
       before.saveGame();
       if(!game().loadGame()||game().money!==before.money||game().debt!==before.debt||game().leaseStart!==before.leaseStart||game().office.size!==before.office.size||game().daysPlayed!==d+1)throw Error('Reload lost progress');
+      expect(game().applied).toEqual(before.applied);
+      expect(game().strategy).toEqual(before.strategy);
       expect(game().subscriptionHistory).toEqual(before.subscriptionHistory);
       stats.reloads++;
     }
@@ -241,6 +263,11 @@ test('a careful founder can earn every lease with or without investors',()=>{
     expect(row.enterprise,detail).toBeGreaterThan(row.building);
     expect(row.enterprise,detail).toBeLessThan(row.campus);
     if(sweep){
+      if(row.approach==='balanced'){
+        expect(row.batches,detail).toBeGreaterThan(0);
+        expect(row.objectives,detail).toBeGreaterThan(0);
+        expect(row.refinements,detail).toBeGreaterThan(0);
+      }
       expect(row.licensing,detail).toBeGreaterThan(row.campus);
       expect(row.ipo,detail).toBeGreaterThan(row.licensing);
       expect(row.reloads,detail).toBe(7);

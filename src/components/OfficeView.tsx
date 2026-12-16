@@ -1,3 +1,4 @@
+import { studyCost } from '../store/strategy';
 import { trialTerms } from "../store/researchTrials";
 import { founderId } from "../data/contributors";
 import { useContributors } from "../hooks/useContributors";
@@ -118,6 +119,9 @@ export default function OfficeView({
   const schedule = labSchedule(workload, bonuses.research);
   const openTrial = workload.researchNodes.some(node =>
     trialTerms(node, "client", schedule.assignments.get(node.id)?.rate ?? 0));
+  const latest = useGameStore((s) => s.shippedProducts.at(-1));
+  const canRefine = !workload.applied && research >= studyCost && workload.researchNodes.every(n => n.completed)
+    && !!latest;
   const needsClient = !workload.contracts.some(c => c.status === "active") &&
     workload.researchNodes.some(n => n.trial?.kind === "client" && n.trial.remaining);
   const working = new Set([
@@ -130,7 +134,6 @@ export default function OfficeView({
     : [];
   const levelCost =
     installed && upgrade ? Math.floor(upgrade.cost * installed.level * 0.6) : 0;
-  const latest = useGameStore((s) => s.shippedProducts.at(-1));
   const news = useGameStore((s) => s.competitorNews[0]);
   const deals = useGameStore((s) => s.funding.deals);
   const firstLaunch = launches === 0;
@@ -221,8 +224,8 @@ export default function OfficeView({
           <small>
             {Math.round(research)} research points · {schedule.builds.length} active {schedule.builds.length === 1 ? 'project' : 'projects'}
           </small>
-          {(needsClient || openTrial) && <button className="lab-link" onClick={() => navigate?.("research")}>
-            {needsClient ? "Pilot needs a contract" : "Research trial available"} →
+          {(needsClient || openTrial || canRefine) && <button className="lab-link" onClick={() => navigate?.("research")}>
+            {needsClient ? "Pilot needs a contract" : canRefine ? "Refine a product" : "Research trial available"} →
           </button>}
           <div className="metric-line lilac" />
         </div>

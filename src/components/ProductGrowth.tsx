@@ -3,6 +3,8 @@ import { markets, rolloutTerms } from '../store/demand';
 import { Button } from './ui/Primitives';
 import './operations.css';
 
+const daysLeft = (days: number) => days + (days === 1 ? ' day left' : ' days left');
+
 export default function ProductGrowth({ product }: { product: ShippedProduct }) {
   const day = useGameStore(s => s.daysPlayed);
   const cash = useGameStore(s => s.money);
@@ -14,7 +16,7 @@ export default function ProductGrowth({ product }: { product: ShippedProduct }) 
     return <div className="rollout">
       <strong>{markets[active.level - 1]?.name} in progress</strong>
       <progress aria-label="Market rollout" value={day - active.day} max={active.duration} />
-      <span>{active.day + active.duration - day} days left</span>
+      <span>{daysLeft(active.day + active.duration - day)}</span>
     </div>;
   }
   if (!terms) return null;
@@ -23,7 +25,7 @@ export default function ProductGrowth({ product }: { product: ShippedProduct }) 
       <strong>{terms.name}</strong>
       <p>{terms.additional.toLocaleString()} new subscribers · +${terms.income.toLocaleString()}/day at completion</p>
     </div>
-    {terms.daysLeft ? <span>Building an audience · {terms.daysLeft} days left</span>
+    {terms.daysLeft ? <span>Building an audience · {daysLeft(terms.daysLeft)}</span>
       : terms.salesLeft ? <span>Earn ${terms.salesLeft.toLocaleString()} more in company sales and contracts</span>
       : debt ? <span>Settle outstanding bills first</span>
       : <div className="rollout-options">

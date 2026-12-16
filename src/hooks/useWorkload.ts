@@ -5,6 +5,6 @@ import { useGameStore } from '../store/gameStore';
 export function useWorkload() {
   return useGameStore(useShallow(s => ({
     employees: s.employees, founder: s.founder, projects: s.projects, contracts: s.contracts,
-    researchNodes: s.researchNodes, unlockedTechnologies: s.unlockedTechnologies,
+    applied: s.applied, researchNodes: s.researchNodes, unlockedTechnologies: s.unlockedTechnologies,
   })));
 }

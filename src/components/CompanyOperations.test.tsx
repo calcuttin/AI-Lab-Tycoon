@@ -1,3 +1,4 @@
+import { AppliedLab, BulkRollout, CompanyObjective } from './ExpansionOptions';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -164,4 +165,34 @@ it('guides West Wing through sales milestones without counting investment cash o
   expect(projects).toHaveBeenCalledOnce();
   act(()=>store.setState({ totalRevenueEver: 2_200_000 }));
   expect(host.textContent).not.toContain('Sales goal');
+});
+
+it('updates batch totals when a product is excluded and charges for just the selection', () => {
+  store.setState({ money: 100000, daysPlayed: 200,
+    shippedProducts: ['A', 'B', 'C'].map(id => ({ id, name: id, type: 'chatbot-basic', dailyRevenue: 90,
+      launchDay: 1, launchCustomers: 100, unlockedAt: '2024-01-02' })) });
+  act(() => root.render(<BulkRollout/>));
+  expect(host.textContent).toContain('3 of 3');
+  act(() => host.querySelector<HTMLInputElement>('input')!.click());
+  expect(host.textContent).toContain('2 of 3');
+  click('Fast track selected');
+  expect(game().money).toBe(82400);
+  expect(game().shippedProducts.map(p => p.rollout?.duration)).toEqual([undefined, 30, 30]);
+});
+
+it('shows objective progress and the applied lab on an upgraded company', () => {
+  store.setState({ totalRevenueEver: 16000000, researchPoints: 22, founder: { ...game().founder!, origin: 'academic' },
+    shippedProducts: [{ id: 'p', name: 'Sky', type: 'chatbot-basic', dailyRevenue: 100, unlockedAt: '2024-01-02' }],
+    researchNodes: game().researchNodes.map(n => ({ ...n, completed: true })) });
+  function Panel() {
+    const state = store();
+    return <><CompanyObjective state={state}/><AppliedLab lead="Mia" rate={1}/></>;
+  }
+  act(() => root.render(<Panel/>));
+  click('Deliver 4 client contracts');
+  expect(host.textContent).toContain('0 / 4');
+  click('Start refinement');
+  expect(host.textContent).toContain('Refining Sky');
+  expect(host.textContent).toContain('36 days left');
+  expect(game().researchPoints).toBe(14);
 });

@@ -1,3 +1,4 @@
+import { refinementIncome } from './strategy';
 import { projectTypes } from '../data/projectTypes';
 import type { Competitor, Project, ShippedProduct } from './gameStore';
 
@@ -229,7 +230,7 @@ export function responseTerms(product: ShippedProduct, response: Response) {
 
 export function launchIncome(product: ShippedProduct) {
   const response = product.reception?.response;
-  return product.dailyRevenue + (response ? responseTerms(product, response).income : 0);
+  return product.dailyRevenue + refinementIncome(product.refinements) + (response ? responseTerms(product, response).income : 0);
 }
 
 export function rivalRecord(products: ShippedProduct[]) {

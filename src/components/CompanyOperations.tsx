@@ -1,3 +1,4 @@
+import { CompanyObjective } from './ExpansionOptions';
 import { useState } from 'react';
 import { useGameStore, calculateUpgradeBonuses, researcherAvailable, type GameState } from '../store/gameStore';
 import { companyLayouts } from '../data/officeLayouts';
@@ -101,6 +102,7 @@ export function CashFlow({ contracts, projects, moved }: { contracts: () => void
       <Button icon="chart" onClick={() => setOpen(true)}>Cash flow</Button>
       {projects && <SalesGoal state={s} contracts={contracts} projects={projects} />}
     </div>
+    <CompanyObjective state={s} />
     {open && <Modal title="Cash flow" onClose={close}>
       <div className="modal-body cash-flow">
         <span className="eyebrow">30-DAY OUTLOOK</span>

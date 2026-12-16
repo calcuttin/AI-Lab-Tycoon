@@ -19,6 +19,8 @@ export interface Contract {
   status: 'available' | 'active' | 'completed' | 'failed';
   progress: number;
   acceptedOnDay?: number;
+  crewIds?: string[];
+  shiftDays?: number;
   // Saves before recurring briefs used only the three original contract IDs.
   stream?: number;
   issue?: number;
@@ -174,7 +176,7 @@ export function refreshContracts(contracts: Contract[], day: number, completed: 
   return [...recent, ...open];
 }
 
-type Team = Pick<GameState, 'employees' | 'projects' | 'researchNodes' | 'founder'>;
+type Team = Pick<GameState, 'employees' | 'projects' | 'researchNodes' | 'founder'> & Partial<Pick<GameState, 'applied'>>;
 
 // Use the same schedule for the bid, the deadline estimate and the daily tick.
 export function contractStaffing(contract: Contract, team: Team, contractShares = labSchedule(team).contractShares) {

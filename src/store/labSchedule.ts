@@ -4,7 +4,7 @@ import { projectTypes } from '../data/projectTypes';
 import type { Employee, GameState, Project } from './gameStore';
 
 type Company = Pick<GameState, 'employees' | 'researchNodes' | 'projects'> &
-  Partial<Pick<GameState, 'contracts' | 'founder' | 'unlockedTechnologies'>>;
+  Partial<Pick<GameState, 'contracts' | 'founder' | 'unlockedTechnologies' | 'applied'>>;
 
 export function researchCount(state: Pick<Company, 'employees' | 'founder'>) {
   return contributors(state).filter(e => e.role === 'researcher' && !e.career?.leaveUntil).length;
@@ -43,6 +43,7 @@ export function labSchedule(state: Company, bonus = 0, proposedStudyId?: string)
     Number(building.has(a.id)) - Number(building.has(b.id)) || b.skills.research - a.skills.research);
   const funded = state.researchNodes.filter(n => n.unlocked && !n.completed &&
     (n.progress > 0 || n.id === proposedStudyId)).map(n => n.id);
+  if (state.applied || proposedStudyId === 'applied') funded.push('applied');
   const studyByPerson = new Map(researchers.slice(0, funded.length).map((e, i) => [e.id, funded[i]]));
   const activeContract = state.contracts?.find(c => c.status === 'active');
   const architecture = state.unlockedTechnologies?.includes('neural-architecture') ?? false;

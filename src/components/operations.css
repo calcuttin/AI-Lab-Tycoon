@@ -54,3 +54,19 @@
 .sales-goal progress { flex: 1 1 6rem; height: .45rem; accent-color: #c1e59c; }
 .sales-goal button { color: #d0ecab; overflow-wrap: anywhere; text-align: left; cursor: pointer; }
 .sales-goal button:hover { text-decoration: underline; }
+
+.expansion-box {
+  display: grid; gap: .7rem; min-width: 0; margin: 0 0 1.1rem; padding: 1rem 1.15rem;
+  background: linear-gradient(110deg, #263126, #1b231e); border: 1px solid #43513e; border-radius: 14px;
+  color: #c3ccbd; font-size: .88rem; line-height: 1.5;
+}
+.expansion-row { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.expansion-box h2 { font-size: 1.1rem; font-weight: 550; color: #f2f6eb; margin: 0; }
+.expansion-box strong, .expansion-box .eyebrow { color: var(--accent); }
+.expansion-box progress { width: 100%; height: .6rem; accent-color: var(--accent); }
+.expansion-box summary, .expansion-box label { cursor: pointer; }
+.expansion-box label { display: block; padding: .5rem 0; border-top: 1px solid #ffffff19; }
+.expansion-box input { accent-color: var(--accent); margin-right: .6rem; }
+.expansion-box select { background: #172017; padding: .6rem; max-width: 100%; border: 1px solid #576651; border-radius: 8px; }
+.expansion-box .ui-button { height: auto; white-space: normal; text-align: left; }
+.expansion-box .loss { color: #ffc68a; }

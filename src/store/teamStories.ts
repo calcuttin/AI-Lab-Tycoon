@@ -10,6 +10,7 @@ import type { Employee, GameState, Project } from "./gameStore";
 export type Support = "rest" | "credit" | "introduce";
 export type Life = {
   joined?: number;
+  lastClientDay?: number;
   energy: number;
   launches: number;
   bonds: Record<string, number>;
@@ -476,7 +477,7 @@ export function onboard(person: Employee, day: number): Employee {
     (["engineer", "intern"].includes(person.role) ? "an " : "a ") + person.role + ".") };
 }
 
-type Workday = Roster & Pick<GameState, "policy"> & Partial<Pick<GameState, "researchNodes" | "contracts">>;
+type Workday = Roster & Pick<GameState, "policy"> & Partial<Pick<GameState, "researchNodes" | "contracts" | "applied">>;
 
 export function developTeam(state: Workday, staff: Employee[], completed: Project[]): Employee[] {
   const moments = officeMoments(state);
@@ -500,6 +501,7 @@ export function developTeam(state: Workday, staff: Employee[], completed: Projec
     const energy = clamp(old.energy + (working ? -strain * (e.traits?.includes("Burnout Risk") ? 1.25 : 1) : 2.1)
       + (recovery ? 1.1 : 0) + (supported ? 2 : 0));
     let life = { ...old, energy, bonds: { ...old.bonds } };
+    if (schedule.crew?.has(e.id)) life.lastClientDay = day;
     const partner = scene?.ids.find(id => id !== e.id);
     const coworkers = new Set(project?.team);
     if (partner) coworkers.add(partner);

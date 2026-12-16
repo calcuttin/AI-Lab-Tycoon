@@ -74,3 +74,19 @@ export function growSubscriptions(products: ShippedProduct[], day: number, compe
     return { ...product, customers, dailyRevenue: customers * rate(t.baseCost) };
   });
 }
+
+// The quote and the transaction use the same day, market and audience gates.
+export function readyRollouts(products: ShippedProduct[], day: number, sales: number) {
+  return products.flatMap(product => {
+    const terms = rolloutTerms(product, day, sales);
+    return terms?.ready ? [{ product, terms }] : [];
+  });
+}
+
+export function rolloutQuote(items: ReturnType<typeof readyRollouts>, express: boolean) {
+  return items.reduce((sum, { terms }) => ({
+    cost: sum.cost + (express ? terms.expressCost : terms.cost),
+    income: sum.income + terms.income,
+    days: Math.max(sum.days, express ? terms.expressDays : terms.duration),
+  }), { cost: 0, income: 0, days: 0 });
+}
