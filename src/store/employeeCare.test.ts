@@ -316,3 +316,14 @@ it("leaves room for professional development between large-team pay reviews", ()
   expect(next(341)?.kind).toBe("workshop");
   expect(next(342)?.kind).toBe("raise");
 });
+
+it("offers training to longtime hires without a review between leave requests, while protecting urgent time off", () => {
+  const roster: Employee[] = Array.from({length:42}, (_,i)=>({...employee,id:String(i)}));
+  roster[0].career = {lastAsk:300,lastTopic:"leave"};
+  roster[1].career = {lastAsk:286,lastPayAsk:286,lastTopic:"raise"};
+  const next = () => advanceCare(roster,[],[],314,false).employees.find(e=>e.career?.request);
+  expect(next()?.career?.request?.kind).toBe("workshop");
+  roster[2].life = {...lifeOf(roster[2]),energy:18};
+  expect(next()?.id).toBe("2");
+  expect(next()?.career?.request?.kind).toBe("leave");
+});

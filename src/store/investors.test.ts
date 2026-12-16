@@ -138,7 +138,7 @@ it('reserves a counterbid, services debt and pays shareholders once while the co
   store.setState({ daysPlayed: daysPlayed + 14, debt: 10000 });
   expect(acquisition.triggerCondition!(game())).toBe(true);
   const terms = exitTerms(game());
-  expect(terms.bid).toBe(terms.value * 1.25);
+  expect(terms.bid).toBe(Math.floor((terms.operations + money) * 1.25));
   expect(terms.proceeds).toBe(Math.floor((terms.bid - 10000) * 0.9));
   game().triggerEvent(acquisition);
   game().handleEventChoice(acquisition.id, 'accept');
@@ -278,4 +278,90 @@ it('keeps both companies if the active slot cannot be switched during a restore'
   expect(game().companyName).toBe('Low Tide');
   expect(game().restorePreviousRun()).toBe(true);
   expect(game().companyName).toBe('High Tide');
+});
+
+it('prices operating profit, cash, debt and new shares once and preserves the actual listing history', () => {
+  campus();
+  store.setState({money:45_000_000, totalContractsCompleted:91, leaseStart:510});
+  const initial=exitTerms(game());
+  const salaries=game().employees.reduce((n,e)=>n+e.salary,0);
+  expect(initial.annualProfit).toBe(24000*365 - (salaries+game().office.rent)*12);
+  const moreCash=exitTerms({...game(),money:46_000_000});
+  expect(moreCash.preMoney-initial.preMoney).toBe(1_000_000);
+  expect(moreCash.operations).toBe(initial.operations);
+  expect(exitTerms({...game(),debt:2500}).preMoney).toBe(initial.preMoney-2500);
+  const moreRent=exitTerms({...game(),office:{...game().office,rent:game().office.rent+1000}});
+  expect(moreRent.preMoney).toBe(initial.preMoney-18_000);
+  expect(game().setFloat(10)).toBe(false);
+  expect(game().takeCompanyPublic()).toBe(true);
+  for(const equity of [10,15,20] as const) {
+    expect(game().setFloat(equity)).toBe(true);
+    const t=exitTerms(game());
+    expect(t.value).toBe(t.preMoney+t.cash);
+    expect(t.cash/t.value*100).toBeCloseTo(equity);
+    expect(t.preMoney).toBe(initial.preMoney);
+    expect(t.retained).toBeCloseTo(90*(100-equity)/100);
+  }
+  expect(game().loadGame()).toBe(true);
+  expect(game().funding.float).toBe(20);
+  store.setState({daysPlayed:814});
+  expect(game().takeCompanyPublic()).toBe(true);
+  const exit=game().funding.exit!;
+  expect(exit.history).toMatchObject({company:'High Tide',employees:25,contracts:91,launches:8,campusDay:510});
+  expect(exit.founderValue).toBe(Math.floor(initial.preMoney*.9));
+  expect(game().setFloat(10)).toBe(false);
+  expect(game().isPaused).toBe(true);
+  game().renameCompany('Later Name');
+  game().saveGame();
+  expect(game().loadGame()).toBe(true);
+  expect(game().funding.exit).toEqual(exit);
+});
+
+it('locks optional IPO decisions once, tracks new work through reload and prices the live promise', () => {
+  campus();
+  store.setState({money:90000,totalRevenueEver:51_999_999,totalContractsCompleted:20});
+  expect(game().prepareIPO('internal')).toBe(false);
+  store.setState({totalRevenueEver:52_000_000});
+  expect(game().prepareIPO('external')).toBe(false);
+  expect(game().prepareIPO('internal')).toBe(true);
+  expect(game().prepareIPO('clients')).toBe(false);
+  expect(game().money).toBe(90000);
+  store.setState({daysPlayed:859,totalRevenueEver:58_000_000});
+  expect(exitTerms(game()).premium).toBe(0);
+  expect(game().prepareIPO('clients')).toBe(true);
+  expect(game().prepareIPO('research')).toBe(false);
+  expect(game().prepareIPO('growth')).toBe(false);
+  store.setState({daysPlayed:860,totalRevenueEver:65_000_000,totalContractsCompleted:25});
+  expect(exitTerms(game()).premium).toBe(2);
+  expect(game().prepareIPO('growth')).toBe(true);
+  expect(game().loadGame()).toBe(true);
+  expect(exitTerms(game()).progress).toBe(5);
+  store.setState({totalContractsCompleted:26,totalRevenueEver:72_000_000});
+  expect(exitTerms(game()).premium).toBe(5);
+  const products=game().shippedProducts;
+  store.setState({shippedProducts:products.map((p,i)=>i?p:{...p, dailyRevenue:p.dailyRevenue+120})});
+  expect(exitTerms(game()).premium).toBe(8);
+  expect(game().takeCompanyPublic()).toBe(true);
+  expect(game().prepareIPO('margin')).toBe(false);
+  store.setState({shippedProducts:products});
+  expect(exitTerms(game()).premium).toBe(5);
+  expect(game().setFloat(20)).toBe(true);
+  game().cancelRoadshow();
+  expect(exitTerms(game()).equity).toBe(15);
+  expect(exitTerms(game()).progress).toBe(6);
+});
+
+it('deducts outside audit fees only once and rewards refinements and a profitable pitch', () => {
+  campus();
+  store.setState({money:400000});
+  expect(game().prepareIPO('external')).toBe(true);
+  expect(game().prepareIPO('external')).toBe(false);
+  expect(game().money).toBe(280000);
+  expect(game().prepareIPO('research')).toBe(true);
+  expect(game().prepareIPO('margin')).toBe(true);
+  expect(exitTerms(game()).premium).toBe(5);
+  store.setState({shippedProducts:game().shippedProducts.map((p,i)=>({...p,refinements:i<2?1:0}))});
+  expect(exitTerms(game()).premium).toBe(8);
+  store.setState({office:{...game().office,rent:900000}});
+  expect(exitTerms(game()).premium).toBe(5);
 });

@@ -1,6 +1,6 @@
 import type { EventChoice } from '../data/events';
 import type { FundingRound, GameState, ShippedProduct } from './gameStore';
-import { launchIncome } from './valley';
+import { floats, listingProgress, listingRevenue, type Brief, type Float } from './listing';
 import { alternateSlot, saveKey } from './saveSlots';
 
 export const roundNames = {
@@ -45,6 +45,8 @@ export interface Funding {
   passes: number;
   suspended?: boolean;
   heldOffer?: Offer;
+  brief?: Brief;
+  float?: Float;
   roadshowEnds?: number;
   counterBidDay?: number;
   exit?: {
@@ -54,6 +56,7 @@ export interface Funding {
     founderValue: number;
     bonus: number;
     debtPaid: number;
+    history?: ReturnType<typeof listingHistory>;
   };
 }
 export const initialFunding = (): Funding => ({ offer: null, deals: [], nextDay: 0, passes: 0 });
@@ -120,18 +123,33 @@ export const founderLegacy = (revenue: number, deals: Shares) =>
   Math.floor(revenue * ownership(deals) / 100 / 10000);
 
 type Company = Pick<GameState, 'funding' | 'fundingRound' | 'totalRevenueEver' | 'shippedProducts' |
-  'office' | 'employees' | 'daysPlayed' | 'debt'>;
+  'office' | 'employees' | 'daysPlayed' | 'debt' | 'money' | 'totalContractsCompleted'>;
 export const roadshowDays = 14;
-const publicFloat = 15;
-const listingRevenue = 72_000_000;
+function listingHistory(s: GameState) {
+  return {
+    company: s.companyName, founder: s.founder?.name, portrait: s.founder?.portrait, mission: s.founder?.mission,
+    first: s.shippedProducts[0]?.name, launches: s.shippedProducts.length, employees: s.employees.length,
+    contracts: s.totalContractsCompleted, sales: s.totalRevenueEver, wins: s.shippedProducts.filter(p=>p.reception?.won).length,
+    campusDay: s.leaseStart, legacy: s.legacyPoints + 100,
+  };
+}
 
 // Quote both paths from the same underlying business. The company receives new
 // capital at listing. A buyout pays creditors first, then existing shareholders.
 export function exitTerms(s: Company) {
-  const recurring = s.shippedProducts.reduce((n, p) => n + launchIncome(p), 0);
-  const value = Math.max(500000, Math.floor(recurring * 365 * 3 / 1000) * 1000);
+  const progress = listingProgress(s);
+  const { annualSales, annualProfit, recurring, premium } = progress;
+  const operations = Math.max(500000, Math.round(annualSales * 2 + annualProfit * 1.5));
+  const reserves = Math.max(0, s.money);
+  const bid = Math.floor((operations + reserves) * (s.funding.counterBidDay ? 1.25 : 1));
+  // IPO premiums reward operating performance only. A dollar of cash
+  // stays a dollar. Price newly issued shares on the post-money cap table.
+  const premiumValue = Math.round(operations * premium / 100);
+  const preMoney = Math.max(0, operations + premiumValue + reserves - s.debt);
+  const publicFloat = floats.find(f => f === s.funding.float) ?? 15;
+  const cash = Math.round(preMoney * publicFloat / (100 - publicFloat));
+  const value = preMoney + cash;
   const stake = ownership(s.funding.deals);
-  const bid = Math.floor(value * (s.funding.counterBidDay ? 1.25 : 1));
   const proceeds = Math.floor(Math.max(0, bid - s.debt) * stake / 100);
   const tourLength = roadshowDays + (s.funding.deals.some(d => d.round === 'board') ? 7 : 0);
   const remaining = Math.max(0, (s.funding.roadshowEnds ?? 0) - s.daysPlayed);
@@ -146,9 +164,9 @@ export function exitTerms(s: Company) {
   ].filter(Boolean);
   const isPrivate = !s.funding.exit && s.fundingRound !== 'ipo' && s.fundingRound !== 'acquired';
   return {
-    value, bid, proceeds, remaining, needs, isPrivate, recurring, tourLength, roadshowEnds: s.daysPlayed + tourLength,
+    ...progress, operations, reserves, premiumValue, preMoney, value, bid, proceeds, remaining, needs, isPrivate, tourLength, roadshowEnds: s.daysPlayed + tourLength,
     canList: isPrivate && !needs.length && !remaining,
-    cash: Math.floor(value * publicFloat / 100), equity: publicFloat, retained: stake * (1 - publicFloat / 100),
+    cash, equity: publicFloat, retained: stake * (1 - publicFloat / 100),
   };
 }
 
@@ -159,7 +177,7 @@ export function campaignExit(s: GameState, kind: 'ipo' | 'acquired'): Partial<Ga
   const value = sale ? terms.bid : terms.value;
   const cash = sale ? 0 : terms.cash;
   const debtPaid = sale ? s.debt : 0;
-  const founderValue = sale ? terms.proceeds : Math.floor(value * terms.retained / 100);
+  const founderValue = sale ? terms.proceeds : Math.floor(terms.preMoney * ownership(s.funding.deals) / 100);
   const bonus = sale ? Math.floor(founderValue / 10000) : 100;
   const deal: Deal = {
     round: kind, day, equity: sale ? 100 : terms.equity, cash,
@@ -168,7 +186,7 @@ export function campaignExit(s: GameState, kind: 'ipo' | 'acquired'): Partial<Ga
   return {
     funding: {
       ...s.funding, deals: [...s.funding.deals, deal], offer: null, roadshowEnds: undefined, suspended: false, heldOffer: undefined,
-      exit: { kind, day, value, founderValue, bonus, debtPaid },
+      exit: { kind, day, value, founderValue, bonus, debtPaid, history: sale ? undefined : listingHistory(s) },
     },
     fundingRound: kind, meetingOpen: false, money: s.money + cash, debt: s.debt - debtPaid,
     legacyPoints: s.legacyPoints + bonus,

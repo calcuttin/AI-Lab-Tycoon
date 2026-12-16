@@ -1,3 +1,5 @@
+import { landmarks } from '../data/valleyIncidents';
+import { floats, milestones as listingMilestones, prepareListing, type PlanChoice, type Float } from './listing';
 import { chooseStrategy, restoreApplied, restoreStrategy, strategyProgress, studyCost, studyWork,
   type Applied, type Route, type Strategy } from './strategy';
 import { restoreTrial, studyDay, trials, trialTerms, type Trial, type TrialKind } from './researchTrials';
@@ -514,7 +516,7 @@ export function pickRandomEvent(
     (!event.choices.length || hasPlayableChoice(event, state))
   );
   const fresh = eligible.filter(event => !seen.has(event.id));
-  const callback = fresh.find(event => event.follows);
+  const callback = fresh.find(event => event.follows) ?? fresh.find(event => event.id === 'campus-launch');
   if (callback) return { eventTriggered: true, event: callback };
 
   // Keep follow-ups prompt, but let big companies work between interruptions.
@@ -781,6 +783,8 @@ export interface GameState {
   repayDebt: () => void;
   rollOutProducts: (ids: string[], express?: boolean) => boolean;
   rollOutProduct: (id: string, express?: boolean) => boolean;
+  prepareIPO: (choice: PlanChoice) => boolean;
+  setFloat: (equity: Float) => boolean;
   takeCompanyPublic: () => boolean;
   cancelRoadshow: () => void;
   restorePreviousRun: () => boolean;
@@ -830,6 +834,7 @@ export interface GameState {
   activeEvent: GameEvent | null;
   eventHistory: string[];
   eventLog: EventDecision[];
+  companyHistory: EventDecision[];
   nextEventDay: number;
   
   // Statistics
@@ -1260,7 +1265,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
   legacyPoints: 0,
   activeEvent: null,
   eventHistory: [],
-  eventLog: [],
+  eventLog: [], companyHistory: [],
   nextEventDay: 5,
   totalProjectsCompleted: 0,
   totalContractsCompleted: 0,
@@ -1619,6 +1624,12 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
         showNotification(market.name + ' unlocked · Expand live products in Projects.', 'success');
       }
     }
+    if (state.office.size === 'campus' && !state.funding.exit && !state.funding.roadshowEnds) {
+      for (const stage of listingMilestones) {
+        if (state.totalRevenueEver < stage.sales && get().totalRevenueEver >= stage.sales)
+          showNotification(stage.title + ' · Review your IPO plan at Headquarters.', 'success', 6500);
+      }
+    }
     if (state.funding.roadshowEnds === newDaysPlayed) showNotification('IPO tour complete. Review listing terms in The Valley.', 'success');
     for (const message of labNews) showNotification(message, 'success');
     for (const message of clientNews) showNotification(message, contractResult.completedCount ? 'success' : 'warning');
@@ -1722,11 +1733,25 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
   cancelRoadshow: () => {
     const { funding } = get();
     if (!funding.roadshowEnds || funding.exit) return;
-    set({ funding: { ...funding, roadshowEnds: undefined } });
+    set({ funding: { ...funding, roadshowEnds: undefined, float: undefined } });
     get().saveGame();
     showNotification('Listing canceled. Manage private offers in The Valley.', 'info');
   },
 
+  prepareIPO: (choice) => {
+    const result = prepareListing(get(), choice);
+    if (!result) return false;
+    set(result);
+    get().saveGame();
+    return true;
+  },
+  setFloat: (equity) => {
+    const { funding } = get();
+    if (!funding.roadshowEnds || funding.exit || !floats.includes(equity)) return false;
+    set({ funding: { ...funding, float: equity } });
+    get().saveGame();
+    return true;
+  },
   takeCompanyPublic: () => {
     const state = get();
     const terms = exitTerms(state);
@@ -1735,7 +1760,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       set({ funding: { ...state.funding, offer: null, heldOffer: undefined, roadshowEnds: terms.roadshowEnds } });
       showNotification('Roadshow underway. Return to The Valley to approve your price after the tour.', 'success');
     } else {
-      set(campaignExit(state, 'ipo'));
+      set({ ...campaignExit(state, 'ipo'), isPaused: true });
       showNotification(`${state.companyName} went public · +$${terms.cash.toLocaleString()} · +100 Legacy`, 'success', 6000);
       playSound('levelup');
     }
@@ -2316,6 +2341,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
   
   triggerEvent: (event) => {
     const state = get();
+    if (landmarks.has(event.id) && state.eventHistory.includes(event.id)) return;
     if (state.activeEvent) return; // Don't trigger if event already active
     
     if (event.triggerCondition && !event.triggerCondition(state)) return;
@@ -2379,6 +2405,8 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
         : current.projects,
       activeEvent: null,
       eventHistory: Array.from(new Set([...current.eventHistory, eventId])),
+      companyHistory: landmarks.has(eventId)
+        ? [...current.companyHistory, { eventId, choiceId, day: current.daysPlayed }] : current.companyHistory,
       eventLog: [{ eventId, choiceId, day: current.daysPlayed }, ...current.eventLog].slice(0, decisionLimit),
       dailyLogs: current.dailyLogs.map((log, i) => i === current.dailyLogs.length - 1
         ? { ...log, events: [...(log.events ?? []), event.title + ' · ' + choice.label + (detail ? ' · ' + detail : '')] } : log),
@@ -2559,7 +2587,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       unlockedTechnologies: state.unlockedTechnologies,
       unlockedProjectTypes: state.unlockedProjectTypes,
       eventHistory: state.eventHistory,
-      eventLog: state.eventLog,
+      eventLog: state.eventLog, companyHistory: state.companyHistory,
       nextEventDay: state.nextEventDay,
       activeEventId: state.activeEvent?.id ?? null,
       totalProjectsCompleted: state.totalProjectsCompleted,
@@ -2652,8 +2680,12 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
         policy: data.policy || 'balanced',
         eventHistory: data.eventHistory ?? [],
         eventLog: restoreDecisions(data.eventLog, daysPlayed),
+        companyHistory: restoreDecisions(data.companyHistory ?? data.eventLog, daysPlayed)
+          .filter((entry, i, all) => landmarks.has(entry.eventId) && all.findIndex(e=>e.eventId===entry.eventId) === i)
+          .sort((a,b)=>a.day-b.day),
         nextEventDay: data.nextEventDay ?? 5,
         activeEvent: gameEvents.find(event => event.id === data.activeEventId &&
+          !(landmarks.has(event.id) && data.eventHistory?.includes(event.id)) &&
           hasPlayableChoice(event, { founder, money: data.money, researchPoints: data.researchPoints, employees: data.employees ?? [] })) ?? null,
         totalProjectsCompleted: data.totalProjectsCompleted ?? 0,
         contracts: refreshContracts(data.contracts ?? getInitialContracts(), daysPlayed, data.totalContractsCompleted ?? 0),
@@ -2766,7 +2798,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       legacyPoints: 0,
       activeEvent: null,
       eventHistory: [],
-      eventLog: [],
+      eventLog: [], companyHistory: [],
       nextEventDay: 5,
       totalProjectsCompleted: 0,
       totalContractsCompleted: 0,

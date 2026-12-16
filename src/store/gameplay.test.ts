@@ -206,3 +206,27 @@ it('spaces repeated Campus interruptions and rotates through distinct incidents 
     eventLog:[{eventId:'campus-bird', choiceId:'fund', day:91}]},()=>0);
   expect(callback.event?.id).toBe('warbler-paper');
 });
+
+it('retains a public museum beyond the decision feed, follows it up and blocks a second opening', () => {
+  store.setState({office:{...state().office,size:'campus'},employees:[generateRandomEmployee()],daysPlayed:2000});
+  state().triggerEvent(event('campus-museum'));
+  state().handleEventChoice('campus-museum','open');
+  const cash=state().money;
+  expect(pickRandomEvent(null,state().eventHistory,gameEvents,{...state(),daysPlayed:2026},()=>0).event?.id).toBe('museum-class');
+  store.setState({eventLog:[],daysPlayed:2550});
+  state().saveGame();
+  state().initializeGame();
+  expect(state().loadGame()).toBe(true);
+  expect(state().companyHistory).toEqual([{eventId:'campus-museum',choiceId:'open',day:2000}]);
+  state().triggerEvent(event('campus-museum'));
+  expect(state().activeEvent).toBeNull();
+  expect(state().money).toBe(cash);
+  expect(pickRandomEvent(null,state().eventHistory,[event('campus-museum')],state(),()=>0).event).toBeNull();
+});
+
+it('prioritizes the campus arrival celebration and retires it for older leases', () => {
+  const s={...state(),office:{size:'campus'},leaseStart:1820,daysPlayed:1839};
+  expect(pickRandomEvent(null,[],gameEvents,s,()=>0).event?.id).toBe('campus-launch');
+  expect(event('campus-launch').triggerCondition?.({...s,daysPlayed:1866})).toBe(false);
+  expect(event('campus-bell').triggerCondition?.({...s,fundingRound:'ipo'})).toBe(false);
+});

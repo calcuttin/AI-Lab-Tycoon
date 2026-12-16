@@ -1,0 +1,81 @@
+dialog.opening-bell {
+  position: fixed; inset: 0; margin: auto; padding: 0; overflow: auto;
+  width: min(1120px, 96vw); max-width: none; max-height: 94dvh;
+  border: 1px solid #b89d62; border-radius: 14px; background: #081411;
+  color: #fff9e9; font-family: var(--font-ui); font-variant-numeric: tabular-nums;
+  box-shadow: 0 36px 100px #000a; overflow-wrap: anywhere;
+}
+.opening-bell::backdrop { background: #030906ee; }
+.opening-bell button { cursor: pointer; border: 1px solid #fff6; padding: 9px 15px; border-radius: 30px; background:#07121099; color:#fff9e9; font-size: 14px; }
+.opening-bell button:hover, .opening-bell button:focus-visible { border-color: #ffdc8f; color:#ffdc8f; }
+.opening-bell .bell-stage {
+  width: 100%; height: min(82dvh, 640px, 57vw); min-height: min(460px, 85dvh);
+  position:relative; overflow:hidden; isolation:isolate;
+}
+.bell-header {
+  position:absolute; z-index:2; top:0; width:100%; background:linear-gradient(#000a,transparent);
+  display:flex; align-items:center; gap:10px; padding:clamp(12px,3vw,32px);
+}
+.bell-header span { margin-right:auto; }
+.bell-header span,.bell-caption span,.bell-floor > span,.bell-medal > span:first-child,.bell-details > span {
+  text-transform:uppercase; color:#ffda87; letter-spacing:.18em; font-size:clamp(10px,1.1vw,13px); font-weight:700;
+}
+.bell-shot,.bell-shot img,.bell-shot::after,.bell-floor { position:absolute; inset:0; width:100%; height:100%; }
+.bell-shot { animation:bell-cut 2.65s both; }
+.bell-shot img { object-fit:cover; animation: bell-dolly 3.2s ease-out both; }
+.bell-shot[data-reverse=true] img { transform-origin:65% 35%; animation-direction:reverse; }
+.bell-shot::after { content:""; background:linear-gradient(0deg,#030d0bed 0%,#030b08b5 24%,transparent 75%); }
+.bell-caption { position:absolute; inset:auto 6% 9%; z-index:1; animation:bell-rise .65s both; }
+.opening-bell .bell-caption h2,.opening-bell .bell-floor h2,.opening-bell .bell-award h2 {
+  color:#fff9e9; font:500 clamp(32px,5.4vw,74px)/1.06 var(--font-ui);
+  letter-spacing:-.055em; text-wrap:balance; margin:10px 0;
+}
+.opening-bell .bell-caption p,.opening-bell .bell-award p { color:#f0ead9; font-size:clamp(15px,1.6vw,21px); margin:0; line-height:1.42; }
+.bell-floor,.bell-medal {
+  display:flex; align-items:center; justify-content:center; flex-direction:column; text-align:center;
+  background:repeating-linear-gradient(90deg,transparent 0 34px,#ffc8620a 35px 36px),radial-gradient(ellipse at 50% 36%,#957346 0%,#214337 35%,#061512 78%);
+}
+.bell-instrument { position:relative; height:50%; width:85%; max-width:380px; filter:drop-shadow(0 18px 14px #0007); }
+.bell-swing { transform-origin:200px 41px; animation:bell-swing 2.9s ease-in-out both; }
+.bell-clapper { transform-origin:200px 239px; animation:bell-swing 2.7s .12s both; }
+.bell-rings { position:absolute; top:40%; left:50%; width:min(35vw,320px); aspect-ratio:1; border:1px solid #ffe8a9; border-radius:50%; box-shadow:0 0 0 18px #ffcf5e19,0 0 0 20px #ffcf5e6b,0 0 80px #fbd685; animation:bell-pulse 2.3s .55s both; }
+.bell-floor > span { margin-top:14px; }
+.opening-bell .bell-floor h2 { font-size:clamp(26px,4.6vw,56px); max-width:90%; }
+.bell-tape { position:absolute; bottom:0; left:0; width:max-content; max-width:none; color:#0f261c; background:#efc67e; padding:8px 0; font:600 15px/1.4 monospace; letter-spacing:.08em; animation:bell-tape 10s linear infinite; white-space:nowrap; }
+.bell-award { display:grid; grid-template-columns:42% 58%; animation:bell-rise .55s both; }
+.bell-medal { padding:40px 7%; border-right:1px solid #b89d6255; }
+.bell-medal .bell-portrait {
+  width:clamp(120px,17vw,215px); height:auto; aspect-ratio:1; display:block; overflow:hidden;
+  border:4px solid #e9c179; border-radius:50%; margin:36px 0 20px;
+  outline:1px solid #efcc83; outline-offset:7px; box-shadow:0 14px 34px #0217108c;
+}
+.bell-portrait img { width:100%; height:100%; object-fit:cover; }
+.opening-bell .bell-award h2 { font-size:clamp(26px,3.5vw,48px); }
+.opening-bell .bell-medal p { font-family:Georgia,serif; font-style:italic; color:#fff2c9; }
+.bell-medal strong { margin-top:20px; color:#ffd58d; font-size:20px; }
+.bell-details { padding:clamp(24px,4vw,56px); }
+.opening-bell .bell-details p { margin-top:24px; font-size:14px; color:#cfdbce; }
+.bell-details > strong { font-size:clamp(30px,4.1vw,55px); color:#ffda87; letter-spacing:-.04em; font-weight:500; }
+.bell-details dl { display:grid; grid-template-columns:1fr auto; gap:12px; border-block:1px solid #ffdc893b; margin:24px 0; padding:20px 0; font-size:clamp(14px,1.3vw,18px); }
+.bell-details dt { color:#bacec2; }
+.bell-details dd { text-align:right; margin:0; }
+.bell-actions { display:flex; flex-wrap:wrap; gap:10px; }
+.opening-bell .bell-actions button:last-child { background:#ffda87; color:#182217; border-color:#ffda87; font-weight:600; }
+@keyframes bell-dolly { from {transform: scale(1.02)} to {transform:scale(1.13)} }
+@keyframes bell-cut { 0%,100% {opacity:0} 10%,91% {opacity:1} }
+@keyframes bell-rise { from { opacity:0; transform:translateY(16px) } to { opacity:1; transform:none } }
+@keyframes bell-swing { 0% {transform:rotate(0)} 12% { transform:rotate(-13deg) } 26% {transform:rotate(14deg)} 42% {transform:rotate(-9deg)} 58% {transform:rotate(5deg)} 75% {transform:rotate(-3deg)} 100% {transform:rotate(0)} }
+@keyframes bell-pulse { from { opacity:0; transform:translate(-50%,-50%) scale(.55) } 18% { opacity:.9 } to { opacity:0; transform:translate(-50%,-50%) scale(2.6) } }
+@keyframes bell-tape { to {transform:translateX(-33.333%)} }
+@media(max-width:720px) {
+  .bell-award { grid-template-columns:1fr; }
+  .bell-medal { padding:18px; border:0; }
+  .bell-medal .bell-portrait { width:86px; margin:18px 0 8px; }
+  .bell-medal strong { margin-top:8px; font-size:16px; }
+  .opening-bell .bell-details p { margin-top:12px; }
+  .bell-details dl { margin:14px 0; padding:12px 0; gap:8px; }
+  .bell-header span { letter-spacing:.06em; }
+  .opening-bell button { font-size:13px; padding:8px 12px; }
+  .bell-header button { flex-shrink:0; }
+}
+@media(prefers-reduced-motion:reduce) { .opening-bell * { animation:none !important; } }

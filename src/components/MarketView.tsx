@@ -1,3 +1,5 @@
+import OpeningBell from './OpeningBell';
+import { ListingPlan, OfferPrice } from './ListingPlan';
 import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { gameEvents, openToAcquisition } from "../data/events";
@@ -11,10 +13,19 @@ import type { View } from "./GameScreen";
 
 function DecisionLog() {
   const log = useGameStore(s => s.eventLog);
+  const permanent = useGameStore(s => s.companyHistory);
   if (!log.length) return null;
   return (
     <section className="valley-card industry decision-log">
       <h2>Founder decisions</h2>
+      {!!permanent.length && <details>
+        <summary>Company history · {permanent.length} lasting decisions</summary>
+        {permanent.map(entry=>{
+          const story = gameEvents.find(item=>item.id===entry.eventId);
+          const choice = story?.choices.find(c=>c.id===entry.choiceId);
+          return <p key={entry.eventId}>Day {entry.day+1} · {story?.title} · {choice?.label}</p>;
+        })}
+      </details>}
       {log.map(({ eventId, choiceId, day }) => {
         const event = gameEvents.find(item => item.id === eventId);
         const choice = event?.choices.find(item => item.id === choiceId);
@@ -88,11 +99,13 @@ const acquisition = gameEvents.find(event => event.id === "acquisition-offer")!;
 
 function ExitDesk() {
   const company = useGameStore(useShallow(s => ({
+    money: s.money, totalContractsCompleted: s.totalContractsCompleted,
     funding: s.funding, fundingRound: s.fundingRound, totalRevenueEver: s.totalRevenueEver,
     shippedProducts: s.shippedProducts, employees: s.employees, office: s.office, daysPlayed: s.daysPlayed, debt: s.debt,
   })));
   const canSell = useGameStore(openToAcquisition);
   const [confirm, setConfirm] = useState(false);
+  const [celebration, celebrate] = useState<'first'|'replay'|'resume'>();
   const { exit, roadshowEnds, counterBidDay } = company.funding;
   const terms = exitTerms(company);
   const close = () => setConfirm(false);
@@ -108,6 +121,16 @@ function ExitDesk() {
         {exit.debtPaid > 0 && <p>Debt cleared · ${exit.debtPaid.toLocaleString()}</p>}
         <strong>{sold ? "Your proceeds" : "Your shares at listing"} · ${exit.founderValue.toLocaleString()} · +{exit.bonus.toLocaleString()} Legacy</strong>
         <p>Keep running the team, or start New Game+ from Milestones.</p>
+        {!sold && <Button variant="primary" onClick={()=>{
+          const s=useGameStore.getState();
+          if(!s.isPaused)s.togglePause();
+          celebrate(s.isPaused ? 'replay' : 'resume');
+        }}>Replay opening bell</Button>}
+        {!sold && celebration && <OpeningBell replay={celebration!=='first'} onClose={()=>{
+          const s=useGameStore.getState();
+          if(celebration==='resume' && s.isPaused) s.togglePause();
+          celebrate(undefined);
+        }}/>}
       </section>
     );
   }
@@ -116,8 +139,9 @@ function ExitDesk() {
     <section className="valley-card funding-desk">
       <span className="eyebrow">THE NEXT CHAPTER</span>
       <h2>{roadshowEnds ? "IPO roadshow" : "Go public"}</h2>
-      <p>Any private company can list, including a bootstrapped one. Your price follows subscription sales. Allow {terms.tourLength} days for the roadshow.</p>
+      <p>Any private company can list, including a bootstrapped one. Your price reflects sales, profit, cash and IPO preparation. Allow {terms.tourLength} days for the roadshow.</p>
       <strong>${terms.recurring.toLocaleString()}/day in base sales · ${terms.value.toLocaleString()} estimated value</strong>
+      <OfferPrice terms={terms} funding={company.funding} debt={company.debt} />
       {terms.needs.length > 0 && <p>Still needed · {terms.needs.join(" · ")}</p>}
       {roadshowEnds && (
         <div className="round-row">
@@ -142,7 +166,7 @@ function ExitDesk() {
           <div className="modal-body term-sheet">
             <p>{roadshowEnds
               ? "This closes private rounds and acquisition offers. You keep running the company and earn 100 Legacy."
-              : `Spend ${terms.tourLength} game days pitching investors. The tour withdraws pending offers. Sales can move the price, and you must still qualify on listing day.`}</p>
+              : `Spend ${terms.tourLength} game days pitching investors. The tour locks your preparation choices and withdraws pending offers. Adjust your float on tour. You must still qualify on listing day.`}</p>
             <div className="terms">
               <div><small>New capital</small><strong>${terms.cash.toLocaleString()}</strong></div>
               <div><small>Public float</small><strong>{terms.equity}%</strong></div>
@@ -151,7 +175,10 @@ function ExitDesk() {
             <div className="modal-actions">
               <Button onClick={close}>Keep private</Button>
               <Button variant="primary" disabled={!terms.canList}
-                onClick={() => { useGameStore.getState().takeCompanyPublic(); close(); }}>Confirm {roadshowEnds ? "listing" : "roadshow"}</Button>
+                onClick={() => {
+                  if (useGameStore.getState().takeCompanyPublic() && roadshowEnds) celebrate('first');
+                  close();
+                }}>Confirm {roadshowEnds ? "listing" : "roadshow"}</Button>
             </div>
           </div>
         </Modal>
@@ -162,6 +189,7 @@ function ExitDesk() {
 
 export default function MarketView({ navigate }: {navigate: (view: View) => void}) {
   const competitors = useGameStore(s => s.competitors);
+  const campus = useGameStore(s => s.office.size === "campus");
   const news = useGameStore(s => s.competitorNews);
   const products = useGameStore(s => s.shippedProducts);
   const launches = useGameStore(s => s.totalProjectsCompleted);
@@ -182,6 +210,7 @@ export default function MarketView({ navigate }: {navigate: (view: View) => void
         description="Launch to win customers. A rival’s big break can pull them back."
         action={<Button icon="projects" variant="primary" onClick={() => navigate("projects")}>Go to projects</Button>}
       />
+      {campus && <ListingPlan />}
       <div className="valley-grid">
         <section className="valley-card leaderboard">
           <div className="rank-heading">
@@ -218,9 +247,10 @@ export default function MarketView({ navigate }: {navigate: (view: View) => void
           )}
         </section>
         <aside>
+          {campus && <ExitDesk />}
           <RivalChallenge />
           <FundingDesk />
-          <ExitDesk />
+          {!campus && <ExitDesk />}
         </aside>
       </div>
       <DecisionLog />

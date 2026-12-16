@@ -10,6 +10,15 @@ function specialty(origin: Origin, label: string, effects: EventChoice['effects'
   return { ...option('founder-' + origin, label, effects, outcome), origin };
 }
 
+// These decisions change the workplace permanently. Preserve them outside
+// the rolling news feed and never offer to build the same thing twice.
+export const landmarks = new Set([
+  'garage-heater', 'dryer-cycle', 'porch-robot', 'bathroom-booth', 'lobby-gong', 'floor-wifi',
+  'marquee', 'lobby-piano', 'building-names', 'campus-museum', 'campus-goose', 'campus-loop',
+  'campus-launch', 'campus-traffic', 'campus-bell', 'ticker-poll', 'practice-tour',
+]);
+const beforeListing = new Set(['campus-bell', 'ticker-poll', 'practice-tour']);
+
 function incident(
   site: OfficeSizeId | 'any',
   id: string,
@@ -19,9 +28,10 @@ function incident(
   needsTeam = false,
 ): GameEvent {
   return {
-    id, title, description, choices, repeatable: true,
+    id, title, description, choices, repeatable: !landmarks.has(id),
     probability: site === 'any' ? 0.065 : 0.24,
-    triggerCondition: s => (site === 'any' || s.office.size === site) && (!needsTeam || s.employees.length > 0),
+    triggerCondition: s => (site === 'any' || s.office.size === site) && (!needsTeam || s.employees.length > 0)
+      && (!beforeListing.has(id) || (!s.funding?.exit && s.fundingRound !== 'ipo' && s.fundingRound !== 'acquired')),
   };
 }
 
@@ -277,6 +287,41 @@ export const valleyIncidents: GameEvent[] = [
       option('history', 'Keep the slide in the company history', { boostMorale: 4 }, 'The original team agrees it was a perfectly reasonable Thursday.'),
       option('rebuild', 'Recreate the old forecast with real data', { researchPoints: 5 }, 'The confidence interval now includes several Thursdays.'),
     ], true),
+  incident('campus', 'delivery-robots', 'Right of Way',
+    'Two lunch robots have spent forty minutes insisting the other go first. The soup is getting cold.', [
+      option('traffic', 'Give them a coin to flip', { researchPoints: 4 }, 'They both call heads. The team adds a second line of code.'),
+      option('relay', 'Host a lunchtime relay', { boostMorale: 4 }, 'The last runner crosses the line with the croutons.'),
+    ], true),
+  incident('campus', 'coffee-futures', 'An Unusual Hedge',
+    'Procurement wants to lock in next quarter’s coffee order. The forecast includes every cup mentioned in a meeting transcript.', [
+      option('check', 'Compare forecasts with cup counts', { researchPoints: 5 }, '“Let’s grab coffee” converts at about two percent.'),
+      option('order', 'Take a chance on the local roaster', { money: -7200, boostMorale: 6 }, 'The tasting notes say hints of plum and a short commute.'),
+    ], true),
+  incident('campus', 'alumni-pitch', 'The Other Side of the Table',
+    'A former intern has returned to pitch a tool that predicts which meetings will run over. The demo is already ten minutes late.', [
+      option('trial', 'Try it on the next all-hands', { researchPoints: 5 }, 'The forecast arrives before the agenda.'),
+      option('sponsor', 'Sponsor the alumni demo night', { money: -8400, reputation: 7 }, 'The best pitch wins a meeting with a strict end time.'),
+    ]),
+  incident('campus', 'lost-badges', 'A Conference of Twins',
+    'The annual engineering summit printed every badge with the name of the first attendee. One person is having a spectacular networking day.', [
+      option('fix', 'Set up a badge repair desk', { reputation: 4 }, 'The attendee leaves with a stack of unexpected job offers.'),
+      option('debug', 'Invite the students to debug it', { researchPoints: 5 }, 'Everyone gets a different name on the second try. Most are correct.'),
+    ]),
+  incident('campus', 'garden-hack', 'A Productive Offsite',
+    'The weekend hackathon is taking place on the lawn. The winning team may be the one that brought a very long extension cord.', [
+      option('battery', 'Supply portable batteries', { money: -6500, researchPoints: 7 }, 'A prototype lasts until sunset. So does the demo.'),
+      option('paper', 'Run a paper prototype round', { boostMorale: 5 }, 'The sticky notes ship on time.'),
+    ], true),
+  incident('campus', 'translation-booth', 'Simultaneous Interpretation',
+    'The live captioner at a visiting delegation’s demo keeps translating “monthly recurring revenue” into “money that comes back.”', [
+      option('keep', 'Use the simple version', { reputation: 4 }, 'A customer finally understands the pricing page.'),
+      option('tune', 'Compare notes with the interpreters', { researchPoints: 5 }, 'The model also learns when a pause means the joke missed.'),
+    ]),
+  sequel('campus-museum', 'open', 'museum-class', 'The Garage Field Trip',
+    'The public garage exhibit has its first class of visitors. One student has found a way to run the original demo twice as fast.', [
+      option('credit', 'Credit the student in the exhibit', { reputation: 6 }, 'Her family arrives before the new plaque does.'),
+      option('learn', 'Invite the class to a code review', { researchPoints: 6 }, 'The team goes home with homework.'),
+    ]),
   sequel('campus-bird', 'fund', 'warbler-paper', 'Peer Review at Dawn',
     'The wildlife lab has named your loading dock as a coauthor. It supplied most of the training data.', [
       option('release', 'Open the cleaned audio library', { researchPoints: 4, reputation: 3 }, 'A dozen schools build listening stations.'),

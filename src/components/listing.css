@@ -1,0 +1,12 @@
+.listing-plan { margin-block: 12px; }
+.listing-plan p, .ipo-price p { margin: 0; line-height: 1.55; text-wrap: pretty; }
+.ipo-stages, .ipo-float { display: flex; gap: 8px 16px; flex-wrap: wrap; }
+.ipo-stages { color: #afbbac; font-size: 12px; }
+.ipo-stages [data-earned=true] { color: var(--accent); }
+.ipo-question { border-top: 1px solid #fff2; padding-top: 12px; display: grid; gap: 8px; }
+.ipo-question b { color: #f5f6e9; font-size: 15px; }
+.ipo-price { display:grid; gap:10px; margin: 12px 0; font-size: 13px; }
+.ipo-price > button { text-align:left; color: var(--accent); display:flex; justify-content:space-between; cursor:pointer; border-block:1px solid #ffffff20; padding-block:10px; }
+.ipo-float .ui-button { flex:1; }
+.ipo-float [aria-pressed=true] { color:#172018; background:var(--accent); }
+.ipo-price .round-row { margin:0; font-variant-numeric:tabular-nums; flex-wrap:wrap; }

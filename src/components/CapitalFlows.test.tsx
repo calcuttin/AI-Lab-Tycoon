@@ -116,3 +116,51 @@ it('supports pausing from the meeting and resuming on The Valley without another
   expect(game().funding.suspended).toBe(true);
   expect(host.textContent).not.toContain('Review $50,000 offer');
 });
+
+it('offers live float options, plays the opening bell, skips and replays without crediting a second IPO', () => {
+  campus();
+  act(()=>root.render(<MarketView navigate={vi.fn()}/>));
+  click('Use our finance team');
+  click('Deliver 6 contracts');
+  click('Hold a 40% margin');
+  expect(host.textContent).toContain('0/6 new contracts');
+  click('Start roadshow');
+  click('Confirm roadshow');
+  click('10%');
+  expect(game().funding.float).toBe(10);
+  expect(host.textContent).toContain('81.0% retained');
+  act(()=>store.setState({daysPlayed:game().daysPlayed+roadshowDays}));
+  click('List shares');
+  click('Confirm listing');
+  const {money,legacyPoints}=game();
+  expect(host.querySelector('dialog[open]')?.textContent).toContain('Startup Garage');
+  click('Skip film');
+  expect(host.querySelector('dialog[open]')?.textContent).toContain('Founder achievement');
+  click('Return to The Valley');
+  expect(host.querySelector('dialog[open]')).toBeNull();
+  act(()=>game().togglePause());
+  click('Replay opening bell');
+  expect(game().isPaused).toBe(true);
+  click('Skip film');
+  click('Return to The Valley');
+  expect(game().isPaused).toBe(false);
+  expect(game().money).toBe(money);
+  expect(game().legacyPoints).toBe(legacyPoints);
+  expect(game().funding.deals).toHaveLength(1);
+});
+
+it('replays older public saves without inventing a listing history or changing funds', () => {
+  campus();
+  const {money,funding}=game();
+  store.setState({fundingRound:'ipo',funding:{...funding,
+    exit:{kind:'ipo',value:26_280_000,day:780,bonus:100,founderValue:20_104_200,debtPaid:0}}});
+  act(()=>root.render(<MarketView navigate={vi.fn()}/>));
+  click('Replay opening bell');
+  click('Skip film');
+  const summary=host.querySelector('dialog[open]')?.textContent;
+  expect(summary).toContain('$26,280,000');
+  expect(summary).not.toContain('Team at listing');
+  click('Return to The Valley');
+  expect(game().isPaused).toBe(true);
+  expect(game().money).toBe(money);
+});

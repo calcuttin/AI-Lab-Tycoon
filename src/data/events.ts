@@ -24,6 +24,7 @@ export interface EventGameState {
   totalRevenueEver?: number;
   eventLog?: EventDecision[];
   daysPlayed?: number;
+  leaseStart?: number;
   researchPoints?: number;
 }
 
@@ -1136,7 +1137,8 @@ export const gameEvents: GameEvent[] = [
     description:
       'Your campus grand opening is here. Press, investors, and competitors are watching.',
     probability: 0.07,
-    triggerCondition: (state) => getOfficeSize(state) === 'campus' && !hasSeenEvent(state, 'campus-launch'),
+    triggerCondition: (state) => getOfficeSize(state) === 'campus' && privateCompany(state) &&
+      (state.daysPlayed ?? 0) - (state.leaseStart ?? 0) <= 45 && !hasSeenEvent(state, 'campus-launch'),
     choices: [
       {
         id: 'big-launch',

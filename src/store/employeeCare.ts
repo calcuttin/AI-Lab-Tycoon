@@ -228,7 +228,7 @@ export function decide(state: StaffState & { money: number; reputation: number }
     money: state.money - (option.cost ?? 0) };
 }
 
-function proposal(e: Employee, state: StaffState, crunch: boolean, payWindow: boolean): Request | undefined {
+function proposal(e: Employee, state: StaffState, crunch: boolean, payWindow: boolean, recentLeave: boolean): Request | undefined {
   const c = e.career ?? {};
   if (c.request || c.dispute || c.leaveUntil) return;
   const day = state.daysPlayed;
@@ -265,9 +265,13 @@ function proposal(e: Employee, state: StaffState, crunch: boolean, payWindow: bo
       : "I’ve helped ship " + life.launches + (life.launches === 1 ? " product" : " products") + ". I’d like to take on more responsibility as " + jobTitle(promoted(e)) + ".");
   // When both are due, rotate the topic so a large team still gets pay reviews.
   const payDue = payWindow && day - (c.reviewed ?? joined) >= (c.reviewed === undefined ? 42 : e.morale >= 70 ? 180 : 110) + offset;
-  const developmentDue = tenure >= 60 + offset && c.reviewed !== undefined &&
+  const largeTeam = state.employees.length >= 8;
+  const developmentDue = tenure >= 60 + offset && (c.reviewed !== undefined || (largeTeam && tenure >= 120)) &&
     day - (c.lastOpportunity ?? -200) >= 150 + offset && (life.launches > 0 || e.skills[skill[e.role]] < 10);
-  const rotate = state.employees.length >= 8 && developmentDue && c.lastTopic === "leave";
+  // In a mature roster nearly everyone qualifies for leave. Rotate topics
+  // for the next person in line, without taking urgent recovery out of turn.
+  const rotate = largeTeam && ((recentLeave && (developmentDue || payDue)) ||
+    (developmentDue && c.lastTopic === "leave"));
   if (day - (c.rested ?? joined) >= 82 + offset && !(payDue && c.lastTopic === "leave") && !rotate) return ask("leave", [
     "I’d like to spend a week with my family. Can we arrange cover for me?",
     "My friends are planning a hiking trip. Can I take next week off to join them?",
@@ -325,8 +329,10 @@ export function advanceCare(staff: Employee[], projects: Project[], departures: 
   // if the employee has since raised a different concern.
   const payWindow = size < 8 || state.employees.every(({ career: c }) =>
     day - (c?.lastPayAsk ?? (c?.lastTopic === "raise" ? c.lastAsk : undefined) ?? -Infinity) >= interval * 3);
+  const recentLeave = state.employees.some(({career: c}) =>
+    c?.lastTopic === "leave" && day - (c.lastAsk ?? -Infinity) < interval * 3);
   const queue = state.employees.map(e => {
-    const req = proposal(e, state, crunch, payWindow);
+    const req = proposal(e, state, crunch, payWindow, recentLeave);
     const urgent = req?.kind === "leave" && lifeOf(e).energy < 35;
     const wait = req?.kind === "notice" ? 0 : urgent ? 5 : interval;
     // Give variety a small weight without starving an older request.

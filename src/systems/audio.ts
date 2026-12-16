@@ -1,7 +1,7 @@
 // Audio system using Web Audio API
 // Generates sounds procedurally - no external audio files needed
 
-type SoundType = 'garage' | 'click' | 'success' | 'warning' | 'error' | 'cash' | 'research' | 'levelup' | 'notification';
+type SoundType = 'bell' | 'garage' | 'click' | 'success' | 'warning' | 'error' | 'cash' | 'research' | 'levelup' | 'notification';
 
 class AudioManager {
   private ctx: AudioContext | null = null;
@@ -46,6 +46,14 @@ class AudioManager {
     if (this.muted) return;
 
     switch (sound) {
+      case 'bell':
+        // The strike decays quickly while the lower bronze partials ring out.
+        this.playTone(392, 2.55, 'sine', .53);
+        this.playTone(788, 2.1, 'sine', .33);
+        this.playTone(937, 1.6, 'sine', .19);
+        this.playTone(1552, .86, 'sine', .12);
+        this.playTone(2107, .23, 'sine', .10);
+        break;
       case 'garage':
         // A low latch clunk with a short metallic ring.
         this.playTone(116, 0.23, 'triangle', 0.46);

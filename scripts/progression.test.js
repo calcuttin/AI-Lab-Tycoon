@@ -12,7 +12,7 @@ import { generateRandomEmployee } from '../src/data/recruiting';
 import { availableToFounder, choiceIssue } from '../src/data/events';
 import { useGameStore } from '../src/store/gameStore';
 import { leaseTerms, financeForecast } from '../src/store/operations';
-import { exitTerms } from '../src/store/investors';
+import { exitTerms, ownership } from '../src/store/investors';
 import { rolloutTerms } from '../src/store/demand';
 import { suggestProductName } from '../src/store/productNames';
 import { minimumStaff } from '../src/store/labSchedule';
@@ -52,10 +52,11 @@ function begin(seed, funded, origin, cautious, name) {
   return { prompts, events: () => events };
 }
 
-function play(seed, funded, origin, approach) {
+function play(seed, funded, origin, approach, { headcount=51, prepare=true, postDays=0 } = {}) {
   const offices = {house:null,small:null,half:null,medium:null,large:null,building:null,campus:null};
   const stats = { seed, origin, funded, approach, first:null, growth:null, scale:null, unicorn:null, ipo:null,
-    campusCare:0, campusRaises:0, closestReviews:null, campusEvents:0, campusStories:0,
+    auditDay:null,analystDay:null,pitchDay:null,tour:null,valuation:null,preMoney:null,float:null,retained:null,premium:null,analystWork:null,margin:null,pitchGrowth:null,
+    campusOpening:null,campusLeave:0,campusLearning:0,campusCare:0, campusRaises:0, closestReviews:null, campusEvents:0, campusStories:0,
     shortfalls:0, peakDebt:0, stops90:0, care:0, skylineCare:0, towerCare:0, batches:0, objectives:0, refinements:0, pilots:0, compute:0, reloads:0, firstYearLaunches:0, cash365:0,
     lastStudy:0, lastLaunch:0, regional:null, national:null, international:null, enterprise:null, licensing:null,
     restaffed:0, houseSales:0, houseDaysPaid:0, houseSubscriptions:0, coworkingSales:0 };
@@ -68,7 +69,7 @@ function play(seed, funded, origin, approach) {
   function hire(){
     const s=game();
     const {net,overhead} = financeForecast(s);
-    const target = [2,4,7,11,17,26,43,51][s.office.level - 1];
+    const target = Math.min(headcount, [2,4,7,11,17,26,43,51][s.office.level - 1]);
     if (s.employees.length>=target || s.money < 16000 + Math.max(overhead*.5,-net*1.5)) return;
     const role = categories[s.employees.length % categories.length];
     const recruit=generateRandomEmployee(s.employees,role,{founder:s.founder,experienced:s.daysPlayed>=60||s.totalProjectsCompleted>=2||s.office.level>=3,
@@ -83,7 +84,11 @@ function play(seed, funded, origin, approach) {
     const candidates=projectTypes.filter(t=>s.unlockedProjectTypes.includes(t.id)&&t.minTeamSize<=staff.length&&
       t.baseCost+reserve<=s.money && !s.projects.some(p=>p.type===t.id));
     // Launch a second chatbot while waiting for the first study, then prioritize new lines.
-    const t=candidates.find(t=>!s.shippedProducts.some(p=>p.type===t.id)) ?? (s.shippedProducts.length<2 ? candidates[0] : null);
+    // Respond to the growth promise with one polished API release. Cautious
+    // founders hold their margins without having to start a new project.
+    const followUp=s.funding.brief?.pitch?.kind==='growth' && s.shippedProducts.filter(p=>p.type==='api-platform').length===1;
+    const t=candidates.find(t=>!s.shippedProducts.some(p=>p.type===t.id)) ??
+      (s.shippedProducts.length<2 ? candidates[0] : followUp ? candidates.find(t=>t.id==='api-platform') : null);
     if(!t)return;
     const name=suggestProductName(t.name,[...s.shippedProducts,...s.projects]);
     const polished=!cautious && day>40;
@@ -120,6 +125,8 @@ function play(seed, funded, origin, approach) {
         if(game().office.size==='building')stats.towerCare++;
         if(game().office.size==='campus'){
           stats.campusCare++;
+          if(req.kind==='leave')stats.campusLeave++;
+          if(req.kind==='talk' || req.kind==='workshop')stats.campusLearning++;
           if(req.kind==='raise'){
             stats.campusRaises++;
             if(lastReview!==undefined)stats.closestReviews=Math.min(stats.closestReviews??Infinity,req.opened-lastReview);
@@ -186,7 +193,38 @@ function play(seed, funded, origin, approach) {
           for(const item of group)stats[markets[item.t.level-1]]??=d;
         }
       }
-      if(sweep && offices.campus && exitTerms(game()).canList)game().takeCompanyPublic();
+      if(sweep && offices.campus){
+        const {totalRevenueEver:sales,funding}=game();
+        if(prepare && !funding.roadshowEnds){
+          if(sales>=52e6 && !funding.brief?.audit && game().prepareIPO(cautious?'internal':'external'))stats.auditDay=d;
+          if(sales>=58e6 && !funding.brief?.analyst && game().prepareIPO(cautious?'clients':'research'))stats.analystDay=d;
+          if(sales>=65e6 && !funding.brief?.pitch && game().prepareIPO(cautious?'margin':'growth'))stats.pitchDay=d;
+        }else if(prepare && funding.float===undefined && funding.roadshowEnds-d<=7){
+          expect(game().setFloat([10,15,20][seed%3])).toBe(true);
+        }
+        const terms=exitTerms(game());
+        if(terms.canList){
+          const prior=game();
+          expect(game().takeCompanyPublic()).toBe(true);
+          expect(game().loadGame()).toBe(true);
+          expect(game().funding.brief).toEqual(prior.funding.brief);
+          if(!funding.roadshowEnds){
+            stats.tour=d;
+            expect(game().funding.roadshowEnds).toBe(d+terms.tourLength);
+            expect(game().takeCompanyPublic()).toBe(false);
+          }else{
+            expect(d).toBeGreaterThanOrEqual(funding.roadshowEnds);
+            expect(game().funding.exit.value).toBe(terms.value);
+            expect(game().money).toBe(prior.money+terms.cash);
+            expect(game().legacyPoints).toBe(prior.legacyPoints+100);
+            expect(ownership(game().funding.deals)).toBeCloseTo(terms.retained);
+            expect(game().takeCompanyPublic()).toBe(false);
+            expect(game().funding.deals.filter(deal=>deal.round==='ipo')).toHaveLength(1);
+            Object.assign(stats,{valuation:terms.value,preMoney:terms.preMoney,float:terms.equity,
+              retained:terms.retained,premium:terms.premium,analystWork:terms.progress,margin:terms.margin.toFixed(1),pitchGrowth:terms.growth});
+          }
+        }
+      }
     }
     prompts();
     const beforeDebt=game().debt;
@@ -195,6 +233,7 @@ function play(seed, funded, origin, approach) {
     game().advanceDay();
     const s=game();
     if(s.office.size==='campus' && s.activeEvent){
+      if(s.activeEvent.id==='campus-launch')stats.campusOpening=d-offices.campus;
       stats.campusEvents++;
       campusStories.add(s.activeEvent.id);
       stats.campusStories=campusStories.size;
@@ -231,6 +270,20 @@ function play(seed, funded, origin, approach) {
     if(!sweep&&offices.campus)break;
   }
   const s=game();
+  if(postDays){
+    const original=game().funding.exit;
+    const day=game().daysPlayed;
+    for(let i=0;i<postDays;i++){
+      prompts();
+      game().advanceDay();
+    }
+    game().saveGame();
+    expect(game().loadGame()).toBe(true);
+    expect(game().daysPlayed).toBe(day+postDays);
+    expect(game().funding.exit).toEqual(original);
+    expect(game().takeCompanyPublic()).toBe(false);
+    expect(game().funding.deals.filter(d=>d.round==='ipo')).toHaveLength(1);
+  }
   return {...stats,...offices,events:events(),days:s.daysPlayed,phase:s.companyPhase,cash:s.money,debt:s.debt,subscriptions:financeForecast(s).daily,
     monthly:financeForecast(s).overhead,employees:s.employees.length,launches:s.totalProjectsCompleted,tech:s.unlockedTechnologies.length,
     contracts:s.totalContractsCompleted,deals:s.funding.deals.filter(d=>d.round!=='ipo').length,chapters:s.founder.journal.length,revenue:s.totalRevenueEver};
@@ -286,6 +339,15 @@ test('a careful founder can earn every lease with or without investors',()=>{
       }
       expect(row.licensing,detail).toBeGreaterThan(row.campus);
       expect(row.ipo,detail).toBeGreaterThan(row.licensing);
+      expect(row.auditDay,detail).toBeGreaterThan(row.campus);
+      expect(row.campusOpening,detail).toBeLessThan(45);
+      expect(row.analystDay,detail).toBeGreaterThan(row.auditDay);
+      expect(row.pitchDay,detail).toBeGreaterThan(row.analystDay);
+      expect(row.tour,detail).toBeGreaterThan(row.pitchDay);
+      expect(row.ipo-row.tour,detail).toBeGreaterThanOrEqual(14);
+      expect(row.premium,detail).toBeGreaterThanOrEqual(2);
+      expect(row.campusLearning,detail).toBeGreaterThan(0);
+      expect(row.campusLeave,detail).toBeLessThan(row.campusCare*.6);
       expect(row.closestReviews,detail).toBeGreaterThanOrEqual(42);
       expect(row.campusStories,detail).toBeGreaterThanOrEqual(15);
       expect(row.reloads,detail).toBe(7);
@@ -293,6 +355,32 @@ test('a careful founder can earn every lease with or without investors',()=>{
     }
   }
 },sweep ? 900000 : 40000);
+
+// Compare lean studios with and without the extra launch for the growth pitch.
+// Allow minor pacing variation as individual employees differ between runs.
+test.runIf(sweep > 0)('42-person teams can skip prep and keep playing after the bell',()=>{
+  for(const funded of [false,true]){
+    const runs=[];
+    for(const prepare of [false,true]){
+      try{
+        const row=play(26072,funded,'designer','balanced',{headcount:42,prepare,postDays:60});
+        expect(row.ipo).toBeGreaterThan(row.tour);
+        expect(row.employees).toBe(42);
+        expect(row.shortfalls).toBe(0);
+        if(!prepare){
+          expect(row.premium).toBe(0);
+          expect(row.float).toBe(15);
+        }
+        runs.push(row);
+      }finally{
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+      }
+    }
+    expect(Math.abs(runs[1].ipo-runs[0].ipo)).toBeLessThan(30);
+    expect(runs[1].preMoney).toBeGreaterThan(runs[0].preMoney);
+  }
+},120000);
 
 // Replay the shortcut from the garage playthrough, including two $25k client
 // jobs before the first payroll. Choose qualified applicants from the real pool.

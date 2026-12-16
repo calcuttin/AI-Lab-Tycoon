@@ -1,3 +1,4 @@
+import { ListingPlan } from './ListingPlan';
 import { studyCost } from '../store/strategy';
 import { trialTerms } from "../store/researchTrials";
 import { founderId } from "../data/contributors";
@@ -233,6 +234,7 @@ export default function OfficeView({
       <CashFlow projects={() => navigate?.("projects")} contracts={() => navigate?.("contracts")} moved={() => {
         setSelectedId(null); setSiteId(undefined); setEditing(undefined); setArrival(0);
       }} />
+      {office.size === "campus" && <ListingPlan openMarket={() => navigate?.("market")} />}
       <div className="hq-grid">
         <section className="office-panel" ref={panel}>
           {arrival > 0 && <div className="arrival" key={arrival} role="status">
