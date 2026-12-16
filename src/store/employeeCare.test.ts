@@ -32,6 +32,27 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+it("only saves gameplay fields for each generated character, including nested memories and requests", () => {
+  const person: Employee = {
+    ...employee, portraitId: "staff-01",
+    life: { ...lifeOf(employee), bonds: { b: 2 }, memories: [{ day: 2, text: "Coffee", friendId: "b" }] },
+    career: { request: { kind: "raise", opened: 2, due: 10, line: "Pay review" } },
+    experience: { school: "MIT", field: "Computer science" },
+  };
+  const extra = { unrelated: "discard-on-save" };
+  const extended = {
+    ...person, ...extra, skills: { ...person.skills, ...extra },
+    experience: { ...person.experience!, ...extra },
+    life: { ...person.life!, memories: [{ ...person.life!.memories[0], ...extra }] },
+    career: { request: { ...person.career!.request!, ...extra } },
+  };
+  game.setState({ employees: [extended] });
+  state().saveGame();
+  expect(localStorage.getItem("aiLabTycoonSave")).not.toContain("discard-on-save");
+  expect(state().loadGame()).toBe(true);
+  expect(state().employees).toEqual([person]);
+});
+
 it("honors a pay review once, including after reloading a pending request", () => {
   state().addEmployee(employee);
   tick(55);

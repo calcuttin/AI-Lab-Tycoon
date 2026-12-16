@@ -12,6 +12,7 @@ import { developTeam, lifeOf, onboard, remember, supportTeam, withoutTeammate, t
 import { compete, labShare, profileFor, responseTerms, reviewLaunch, rivalHeadline, rivalRecord, rivals, type Reception, type Response } from './valley';
 import { incomingOffer, initialFunding, leverage, negotiate, campaignExit, exitTerms, eventCapital, prestigePreview, previousRunLabel, ownership, roundNames, type Counter, type Funding } from './investors';
 import { activateSlot, alternateSlot, saveKey, type SaveSlot } from './saveSlots';
+import { savedCharacter } from './savedCharacter';
 import { create, type StateCreator, type StoreApi, type UseBoundStore } from 'zustand';
 import { captureHotState, refreshHotStore, type HotStateSnapshot } from './hotState';
 import { projectTypes } from '../data/projectTypes';
@@ -2470,7 +2471,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       reputation: state.reputation,
       researchPoints: state.researchPoints,
       currentDate: state.currentDate.toISOString(),
-      employees: state.employees,
+      employees: state.employees.map(savedCharacter),
       departures: state.departures,
       projects: state.projects,
       researchNodes: state.researchNodes,
