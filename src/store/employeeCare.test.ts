@@ -240,3 +240,29 @@ it("keeps workshop compromises free and leaves exhausted employees first in line
   expect(state().employees[0].skills).toEqual(employee.skills);
   expect(state().employees[0].career?.leaveUntil).toBeUndefined();
 });
+
+it("spaces routine requests out at scale without delaying urgent concerns", () => {
+  const staff = Array.from({ length: 25 }, (_, i) => ({ ...employee, id: String(i),
+    career: i ? {} : { lastAsk: 50 } }));
+  expect(advanceCare(staff, [], [], 63, false).events).toEqual([]);
+  expect(advanceCare(staff, [], [], 64, false).events).toHaveLength(1);
+  const tired = { ...peer, life: { ...lifeOf(peer), energy: 19 } };
+  const urgent = advanceCare([...staff, tired], [], [], 55, false);
+  expect(urgent.employees.at(-1)?.career?.request?.kind).toBe("leave");
+  const notice = advanceCare([...staff, { ...peer, career: { strain: 100 } }], [], [], 51, false);
+  expect(notice.pause).toBe(true);
+  expect(notice.employees.at(-1)?.career?.request?.kind).toBe("notice");
+});
+
+it("remembers both sides of a mediated conflict through a reload", () => {
+  game.setState({ employees: [employee, peer], projects: [project], policy: "crunch" });
+  tick(10);
+  const req = state().employees[0].career!.request!;
+  expect(state().respond("a", req.opened, "accept")).toBe(true);
+  expect(state().loadGame()).toBe(true);
+  const pair = state().employees.map(p => ({ ...p, career: { ...p.career, rested: 245, reviewed: 245, lastOpportunity: 245 } }));
+  expect(pair[1].career.mediated?.a).toBe(10);
+  expect(advanceCare(pair, [project], [], 249, true).events).toEqual([]);
+  expect(advanceCare(pair, [project], [], 250, false).events).toEqual([]);
+  expect(advanceCare(pair, [project], [], 250, true).employees[0].career?.request?.kind).toBe("conflict");
+});

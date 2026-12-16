@@ -1,3 +1,4 @@
+import { trialTerms } from "../store/researchTrials";
 import { founderId } from "../data/contributors";
 import { useContributors } from "../hooks/useContributors";
 import { useWorkload } from "../hooks/useWorkload";
@@ -114,7 +115,11 @@ export default function OfficeView({
       )
     : 0;
   const present = roster.filter(e => !e.career?.leaveUntil);
-  const schedule = labSchedule(workload);
+  const schedule = labSchedule(workload, bonuses.research);
+  const openTrial = workload.researchNodes.some(node =>
+    trialTerms(node, "client", schedule.assignments.get(node.id)?.rate ?? 0));
+  const needsClient = !workload.contracts.some(c => c.status === "active") &&
+    workload.researchNodes.some(n => n.trial?.kind === "client" && n.trial.remaining);
   const working = new Set([
     ...schedule.projectShares.keys(), ...schedule.crew ?? [],
     ...Array.from(schedule.assignments.values(), a => a.person.id),
@@ -216,6 +221,9 @@ export default function OfficeView({
           <small>
             {Math.round(research)} research points · {schedule.builds.length} active {schedule.builds.length === 1 ? 'project' : 'projects'}
           </small>
+          {(needsClient || openTrial) && <button className="lab-link" onClick={() => navigate?.("research")}>
+            {needsClient ? "Pilot needs a contract" : "Research trial available"} →
+          </button>}
           <div className="metric-line lilac" />
         </div>
       </div>

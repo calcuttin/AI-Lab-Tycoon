@@ -1,3 +1,4 @@
+import ResearchTrial from './ResearchTrial';
 import { calculateUpgradeBonuses, researchBoost, useGameStore } from '../store/gameStore';
 import { labSchedule, researchCount } from '../store/labSchedule';
 import { useWorkload } from '../hooks/useWorkload';
@@ -68,8 +69,10 @@ export default function ResearchTree({ navigate }: { navigate: (view: View) => v
                 {active && <progress aria-label={node.name} max={node.timeRequired} value={node.progress} />}
                 {assignment && <p><strong>{assignment.person.name}</strong> · {Math.round(assignment.share * 100)}% of their time</p>}
                 {!node.completed && <p>{!active && '$' + node.cost.toLocaleString() + ' · '}
-                  {days !== null ? `~${days} ${days === 1 ? 'day' : 'days'} ${active ? 'left' : 'after funding'}` :
+                  {days !== null ? `~${days} ${days === 1 ? 'day' : 'days'} ${active ? node.trial?.remaining ? 'before trial bonus' : 'left' : 'after funding'}` :
                     active ? 'Progress saved. Work resumes automatically.' : node.timeRequired + ' work units'}</p>}
+                {active && <ResearchTrial node={node} rate={assignment?.rate ?? 0} money={money}
+                  hasContract={workload.contracts.some(c => c.status === 'active')} contracts={() => navigate('contracts')} />}
                 {!node.unlocked ? <p>Requires {node.prerequisites.map(nameOf).join(', ')}</p> :
                   active ? boost > 0 && assignment && (
                     <Button onClick={() => useGameStore.getState().boostResearch(node.id)}>

@@ -69,6 +69,8 @@ export interface GameEvent {
       unlockTech?: string[];
       unlockProject?: string[];
       fireEmployee?: boolean;
+      hire?: number; // Monthly salary, separate from the signing cost.
+      paidLeave?: number;
       boostMorale?: number;
     };
   }[];
@@ -615,8 +617,8 @@ export const gameEvents: GameEvent[] = [
       {
         id: 'counter-poach',
         label: 'Poach FROM Hooli',
-        description: 'Two can play this game',
-        effects: { money: -50000, reputation: 15 },
+        description: 'Recruit a Hooli engineer with at least 7 development',
+        effects: { money: -50000, reputation: 15, hire: 8500 },
       },
     ],
   },
@@ -917,8 +919,8 @@ export const gameEvents: GameEvent[] = [
       {
         id: 'time-off',
         label: 'Mandatory Time Off',
-        description: 'Rest is important',
-        effects: { money: -5000, boostMorale: 20 },
+        description: 'Give the most tired staff a break',
+        effects: { money: -5000, boostMorale: 20, paidLeave: 3 },
       },
       {
         id: 'push-harder',
@@ -929,8 +931,8 @@ export const gameEvents: GameEvent[] = [
       {
         id: 'hire-more',
         label: 'Hire More People',
-        description: 'Distribute the workload',
-        effects: { reputation: 10 },
+        description: 'Recruit an engineer with at least 5 development',
+        effects: { money: -6000, reputation: 10, hire: 6000 },
       },
     ],
   },

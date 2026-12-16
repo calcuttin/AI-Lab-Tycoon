@@ -36,6 +36,8 @@ export type Career = {
   lastOpportunity?: number;
   lastConflict?: number;
   lastAsk?: number;
+  lastTopic?: Topic;
+  mediated?: Record<string, number>;
   strain?: number;
   grievance?: Reason;
   response?: { day: number; text: string };
@@ -105,7 +107,7 @@ export function optionsFor(e: Employee, req: Request): Option[] {
       { choice: "accept", label: "Approve 7 days", detail: "Paid leave · up to +70 energy" },
       { choice: "compromise", label: "Offer 3 days", detail: "Paid leave · up to +30 energy" }, decline];
     case "conflict": return [
-      { choice: "accept", label: "Bring in a mediator", cost: 750, detail: "$750 · +8 bond and morale each" },
+      { choice: "accept", label: "Bring in a mediator", cost: 750, detail: "$750 · +8 bond and morale each · 240 days of conflict protection" },
       { choice: "compromise", label: "Agree on handoffs", detail: "No cost · +2 bond and morale each" },
       { ...decline, label: "Leave it to them", detail: "−8 morale each · −6 bond" }];
     case "notice": {
@@ -124,7 +126,7 @@ function settle(person: Employee, req: Request, decision: Decision | "missed", d
   const { kind } = req;
   const offer = kind === "notice" ? retention(person, req.reason) : undefined;
   const e = full && (kind === "promotion" || offer && req.reason === "promotion") ? promoted(person) : person;
-  const c: Career = { ...e.career, request: undefined, dispute: undefined, lastAsk: day };
+  const c: Career = { ...e.career, request: undefined, dispute: undefined, lastAsk: day, lastTopic: kind };
   const life = lifeOf(e);
   const delta = decision === "missed" ? -14 : refused ? -8 : full ? 8 : 2;
   c.strain = clamp((c.strain ?? 0) + (decision === "missed" ? 52 : refused ? 32 : full ? -60 : -20));
@@ -140,6 +142,7 @@ function settle(person: Employee, req: Request, decision: Decision | "missed", d
   if (peer) {
     bonds[peer.id] = clamp((bonds[peer.id] ?? 0) + (refused ? -6 : delta));
     c.lastConflict = day;
+    if (full) c.mediated = { ...c.mediated, [peer.id]: day };
   }
   const percent = refused ? 0 : offer ? offer.percent : kind === "promotion" ? (full ? 18 : 6) : kind === "raise" ? (full ? 10 : 5) : 0;
   if (percent) c.reviewed = day;
@@ -216,7 +219,8 @@ function proposal(e: Employee, state: StaffState, crunch: boolean): Request | un
   if (job && tenure >= 9 && day - (c.lastConflict ?? -100) >= 60) {
     const peer = state.employees.find(p => p !== e && job.team.includes(p.id) && !p.career?.request && !p.career?.dispute &&
       !p.career?.leaveUntil && day - (p.career?.lastConflict ?? -100) >= 60 && (life.bonds[p.id] ?? 0) >= 2 &&
-      (crunch || e.morale < 50 || life.energy < 53 || (e.traits.includes("Overpromiser") && p.traits.includes("Burnout Risk"))));
+      day - (c.mediated?.[p.id] ?? -240) >= 240 &&
+      (crunch || e.morale < 50 || life.energy < 53 || (c.mediated?.[p.id] === undefined && e.traits.includes("Overpromiser") && p.traits.includes("Burnout Risk"))));
     if (peer && (life.bonds[peer.id] ?? 0) >= 20) return {
       ...ask("conflict", firstName(peer) + " and I used to share the late fixes on " + job.name + ". Lately I’m doing them alone."),
       peerId: peer.id, answer: "I thought you wanted to own that part. I didn’t realize you were still online after dinner." };
@@ -230,7 +234,9 @@ function proposal(e: Employee, state: StaffState, crunch: boolean): Request | un
     && day - (c.reviewed ?? -100) >= 30)
     return ask("promotion", c.level ? "I’ve shipped " + (life.launches - (c.promotedAt ?? 0)) + " products since my last promotion. Could I step up to " + jobTitle(promoted(e)) + "?"
       : "I’ve helped ship " + life.launches + (life.launches === 1 ? " product" : " products") + ". I’d like to take on more responsibility as " + jobTitle(promoted(e)) + ".");
-  if (day - (c.rested ?? joined) >= 82 + offset) return ask("leave", [
+  // When both are due, rotate the topic so a large team still gets pay reviews.
+  const payDue = day - (c.reviewed ?? joined) >= (c.reviewed === undefined ? 42 : e.morale >= 70 ? 180 : 110) + offset;
+  if (day - (c.rested ?? joined) >= 82 + offset && !(payDue && c.lastTopic === "leave")) return ask("leave", [
     "I’d like to spend a week with my family. Can we arrange cover for me?",
     "My friends are planning a hiking trip. Can I take next week off to join them?",
     "I’m moving apartments. Could I take a week off to get settled?",
@@ -238,7 +244,7 @@ function proposal(e: Employee, state: StaffState, crunch: boolean): Request | un
     "I booked a campsite with no signal. Could we plan a week without me on call?",
     "I promised to help my parents move. Could I take a week away from the office?",
   ][(offset + Math.floor(day / 80)) % 6]);
-  if (day - (c.reviewed ?? joined) >= (c.reviewed === undefined ? 42 : 110) + offset)
+  if (payDue)
     return ask("raise", c.reviewed !== undefined && job
       ? "I’ve taken on more work on " + job.name + ". Could we revisit my " + dollars(e.salary) + " monthly salary and discuss a 10% raise?"
       : "Could we review my pay? I’m on " + dollars(e.salary) + " a month. A 10% raise would make a real difference.");
@@ -253,8 +259,8 @@ function proposal(e: Employee, state: StaffState, crunch: boolean): Request | un
     return ask("workshop", "There’s a hands-on workshop on " + subject + ". Could I go for three days and bring the exercises back to the team?");
 }
 
-// Open at most one routine conversation every five days. A resignation
-// always jumps the queue and pauses the clock before its grace period.
+// Routine requests slow down with scale. Exhaustion keeps the early cadence
+// and resignations always pause the clock before their grace period.
 export function advanceCare(staff: Employee[], projects: Project[], departures: Departure[], day: number, crunch: boolean) {
   const events: string[] = [];
   const employees = staff.map(e => {
@@ -277,17 +283,27 @@ export function advanceCare(staff: Employee[], projects: Project[], departures: 
     state = { ...state, ...resolve(state, current, req, "missed") };
     events.push(person.name + (req.kind === "notice" ? " resigned." : " didn’t hear back about " + topics[req.kind].toLowerCase() + "."));
   }
-  const ready = state.employees.every(e => day - (e.career?.lastAsk ?? -100) >= 5);
-  const queue = state.employees.map(e => ({ e, req: proposal(e, state, crunch) }))
-    .filter(({req}) => req && (ready || req.kind === "notice"))
+  const size = state.employees.length;
+  const interval = size >= 25 ? 14 : size >= 15 ? 12 : size >= 8 ? 8 : 5;
+  const last = state.employees.reduce<Career>((recent, e) =>
+    (e.career?.lastAsk ?? -100) > (recent.lastAsk ?? -100) ? e.career! : recent, {});
+  const elapsed = day - (last.lastAsk ?? -100);
+  const queue = state.employees.map(e => {
+    const req = proposal(e, state, crunch);
+    const urgent = req?.kind === "leave" && lifeOf(e).energy < 35;
+    const wait = req?.kind === "notice" ? 0 : urgent ? 5 : interval;
+    // Give variety a small weight without starving an older request.
+    const priority = (e.career?.lastAsk ?? lifeOf(e).joined ?? 0) + (req?.kind === last.lastTopic ? interval * 2 : 0);
+    return { e, req, wait, priority };
+  }).filter(item => item.req && elapsed >= item.wait)
     .sort((a,b) => Number(b.req?.kind === "notice") - Number(a.req?.kind === "notice") ||
-      (a.e.career?.lastAsk ?? -100) - (b.e.career?.lastAsk ?? -100) || lifeOf(a.e).energy - lifeOf(b.e).energy);
+      a.wait - b.wait || a.priority - b.priority || lifeOf(a.e).energy - lifeOf(b.e).energy);
   const { e, req } = queue[0] ?? {};
   if (req) {
     events.push(e.name + " · " + topics[req.kind] + " · See Team");
     state.employees = state.employees.map(p => p === e
-      ? { ...p, career: { ...p.career, request: req, dispute: req.peerId, lastAsk: day } }
-      : p.id === req.peerId ? { ...p, career: { ...p.career, dispute: e.id, lastAsk: day } } : p);
+      ? { ...p, career: { ...p.career, request: req, dispute: req.peerId, lastAsk: day, lastTopic: req.kind } }
+      : p.id === req.peerId ? { ...p, career: { ...p.career, dispute: e.id, lastAsk: day, lastTopic: req.kind } } : p);
   }
   return { ...state, events, pause: req?.kind === "notice" };
 }

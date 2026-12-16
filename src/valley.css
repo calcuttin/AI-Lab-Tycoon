@@ -321,6 +321,10 @@
 .lab-study footer { margin-top: auto; padding-top: 14px; }
 .lab-study h2, .lab-study p { margin: 0; }
 .lab-study strong { color: var(--accent); font-weight: 500; }
+.lab-trial { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: #a3c98110; border: 1px solid #a3c98138; }
+.lab-trial button { white-space: normal; height: auto; min-height: 40px; padding: 8px; }
+.metric .lab-link { color: var(--accent); font-size: 13px; text-align: left; }
+.metric .lab-link:hover { text-decoration: underline; }
 .lab-study progress { width: 100%; height: 9px; accent-color: var(--accent); }
 
 /* Valley dispatches */

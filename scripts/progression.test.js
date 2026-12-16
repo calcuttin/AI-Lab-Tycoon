@@ -1,3 +1,5 @@
+import { staffingPlan } from '../src/store/eventStaffing';
+import { trialOffer } from '../src/store/researchTrials';
 // Run the daily game loop with the same choices available to a player. No state
 // injections, synthetic contracts or free cash. The longer sweep is opt-in.
 import { expect, test, vi } from 'vitest';
@@ -31,7 +33,7 @@ function begin(seed, funded, origin, cautious, name) {
       const s = game();
       if(s.activeEvent){
         const event = s.activeEvent;
-        const choices = event.choices.filter(c => availableToFounder(c,s.founder.origin) && !choiceIssue(c.effects,s.money,s.researchPoints,s.employees.length) && !c.effects.capital);
+        const choices = event.choices.filter(c => availableToFounder(c,s.founder.origin) && !choiceIssue(c.effects,s.money,s.researchPoints,s.employees.length) && !staffingPlan(c.effects, s).issue && !c.effects.capital);
         const pick = choices.find(c => !c.effects.fireEmployee && (c.effects.money ?? 0)>=0 && (c.effects.reputation ?? 0)>=0) ?? choices[0];
         if (!pick) throw Error('No independent choice for '+event.id);
         s.handleEventChoice(event.id,pick.id);
@@ -52,7 +54,7 @@ function begin(seed, funded, origin, cautious, name) {
 function play(seed, funded, origin, approach) {
   const offices = {house:null,small:null,half:null,medium:null,large:null,building:null,campus:null};
   const stats = { seed, origin, funded, approach, first:null, growth:null, scale:null, unicorn:null, ipo:null,
-    shortfalls:0, peakDebt:0, stops90:0, care:0, reloads:0, firstYearLaunches:0, cash365:0,
+    shortfalls:0, peakDebt:0, stops90:0, care:0, skylineCare:0, pilots:0, compute:0, reloads:0, firstYearLaunches:0, cash365:0,
     lastStudy:0, lastLaunch:0, regional:null, national:null, international:null, enterprise:null, licensing:null,
     restaffed:0, houseSales:0, houseDaysPaid:0, houseSubscriptions:0, coworkingSales:0 };
   const markets=['regional','national','international','enterprise','licensing'];
@@ -110,6 +112,7 @@ function play(seed, funded, origin, approach) {
         const req=person.career?.request;
         if(!req)continue;
         stats.care++;
+        if(game().office.size==='large')stats.skylineCare++;
         const response=req.kind==='raise' && cautious?'compromise':'accept';
         if(!game().respond(person.id,req.opened,response))game().respond(person.id,req.opened,'compromise');
       }
@@ -136,6 +139,13 @@ function play(seed, funded, origin, approach) {
         for(const c of current.contracts.filter(c=>c.status==='available' && c.stream!==3).sort((a,b)=>b.reward/b.workRequired-a.reward/a.workRequired)){
           if(game().acceptContract(c.id))break;
         }
+      }
+      // Cautious campaigns leave optional trials alone as a pacing control.
+      if(!cautious) for(const node of game().researchNodes.filter(trialOffer)){
+        const kind=game().contracts.some(c=>c.status==='active')?'client':'compute';
+        if(kind==='compute' && game().money < 24000+financeForecast(game()).overhead)continue;
+        game().startTrial(node.id,kind);
+        if(game().researchNodes.find(n=>n.id===node.id).trial?.remaining)stats[kind==='client'?'pilots':'compute']++;
       }
       if(d%10===0){
         const {money,shippedProducts,totalRevenueEver}=game();

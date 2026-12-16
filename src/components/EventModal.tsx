@@ -1,3 +1,4 @@
+import { staffingPlan } from '../store/eventStaffing';
 import { premiumCoffee } from "../data/officeLayouts";
 import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -44,7 +45,8 @@ function Incident({ event }: { event: GameEvent }) {
   const origin = useGameStore(s => s.founder?.origin);
   const cash = useGameStore(s => s.money);
   const points = useGameStore(s => s.researchPoints);
-  const teamSize = useGameStore(s => s.employees.length);
+  const employees = useGameStore(s => s.employees);
+  const teamSize = employees.length;
   const day = useGameStore(s => s.daysPlayed);
   const company = useGameStore(s => s.companyName);
   const office = useGameStore(s => s.office);
@@ -102,7 +104,8 @@ function Incident({ event }: { event: GameEvent }) {
               if (!availableToFounder(choice, origin) || (confirmSale && !sale)) return null;
               if (capital[i] === null && !sale) return null;
               const premium = choice.id === "premium" && coffee !== undefined;
-              const issue = premium && !coffee ? "Needs an empty amenity slot." : choiceIssue(choice.effects, cash, points, teamSize);
+              const plan = staffingPlan(choice.effects, { employees, office });
+              const issue = premium && !coffee ? "Needs an empty amenity slot." : plan.issue ?? choiceIssue(choice.effects, cash, points, teamSize);
               return (
                 <button className="choice-card" key={choice.id} disabled={!!issue || capital[i] === null}
                   onClick={() => {
@@ -115,6 +118,7 @@ function Incident({ event }: { event: GameEvent }) {
                     : premium && coffee ? <small>{coffee.detail}</small> : choice.description && <small>{choice.description}</small>}
                   {capital[i] && <small>{capital[i]}</small>}
                   {sale && capital[i] === null && <small className="loss">The bid must cover outstanding debt.</small>}
+                  {plan.detail && <small>{plan.detail}</small>}
                   <Consequences effects={choice.effects} teamSize={teamSize} />
                   {issue && <small className="loss">{issue}</small>}
                 </button>
