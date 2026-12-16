@@ -102,15 +102,13 @@ describe('staffing and delivery', () => {
 
 describe('lab and client workload', () => {
   it('repairs outdated research links without erasing a funded study or a shipped release', () => {
-    game().saveGame();
-    const key = 'aiLabTycoonSave';
-    const saved = JSON.parse(localStorage.getItem(key)!);
-    const oldAgi = { ...game().researchNodes.find(n => n.id === 'agi-research'), unlocked: true, timeRequired: 365,
+    const oldAgi = { id: 'agi-research', unlocked: true, timeRequired: 365,
       prerequisites: ['agent-systems'] };
     const legacy = { ...oldAgi, id: 'legacy-study', name: 'Historic study', completed: true };
     const restore = (progress: number, completed = false) => {
-      localStorage.setItem(key, JSON.stringify({
-        ...saved, unlockedTechnologies: ['agent-systems'], unlockedProjectTypes: ['chatbot-basic', 'agi'],
+      localStorage.setItem('aiLabTycoonSave', JSON.stringify({
+        currentDate: '2025-05-10', money: 75000, reputation: 0, researchPoints: 0,
+        unlockedTechnologies: ['agent-systems'], unlockedProjectTypes: ['chatbot-basic', 'agi'],
         researchNodes: [legacy, { ...oldAgi, progress, completed }],
         shippedProducts: [{ id: 'old', name: 'Original AGI', type: 'agi', dailyRevenue: 10, unlockedAt: '2025-05-10' }],
       }));

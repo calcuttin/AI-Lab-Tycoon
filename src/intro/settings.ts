@@ -1,3 +1,5 @@
+import { saveKey } from '../store/saveSlots';
+
 const SETTINGS_KEY = 'aiLabTycoon_settings';
 
 export interface IntroSettings {
@@ -34,7 +36,7 @@ export function saveIntroSettings(settings: Partial<IntroSettings>) {
 }
 
 export function hasSavedGame() {
-  return Boolean(localStorage.getItem('aiLabTycoonSave'));
+  return Boolean(localStorage.getItem(saveKey()));
 }
 
 /** True when the player opted out of the intro and has a save to resume. */

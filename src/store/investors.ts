@@ -1,6 +1,7 @@
 import type { EventChoice } from '../data/events';
 import type { FundingRound, GameState, ShippedProduct } from './gameStore';
 import { launchIncome } from './valley';
+import { alternateSlot, saveKey } from './saveSlots';
 
 export const roundNames = {
   none: 'Bootstrapped', seed: 'Seed', series_a: 'Series A', series_b: 'Series B', series_c: 'Series C',
@@ -221,24 +222,9 @@ export function prestigePreview(s: Pick<GameState, 'totalProjectsCompleted' | 'd
   return { reason, gain, stakeBonus, legacy, level, legacyCash, cash: 100000 + Math.min(50000, level * 10000) + legacyCash };
 }
 
-// The spare slot is a single reversible checkpoint, never nested in auto-saves.
-const currentKey = 'aiLabTycoonSave';
-const previousKey = 'aiLabTycoonPreviousRun';
-export function backupRun(state: GameState) {
-  try {
-    state.saveGame();
-    const current = localStorage.getItem(currentKey);
-    if (!current) return false;
-    localStorage.setItem(previousKey, current);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function previousRunLabel() {
   try {
-    const raw = localStorage.getItem(previousKey);
+    const raw = localStorage.getItem(saveKey(alternateSlot()));
     if (!raw) return null;
     const old = JSON.parse(raw);
     if (typeof old.companyName !== 'string' || !Number.isInteger(old.daysPlayed) ||
@@ -247,32 +233,4 @@ export function previousRunLabel() {
   } catch {
     return null;
   }
-}
-
-// Write the smaller value first so a swap (including a failed load's rollback)
-// never needs space for two copies of a large campaign.
-function writePair(current: string, previous: string) {
-  if (current.length <= previous.length) localStorage.setItem(currentKey, current);
-  localStorage.setItem(previousKey, previous);
-  if (current.length > previous.length) localStorage.setItem(currentKey, current);
-}
-
-export function swapPreviousRun(s: GameState) {
-  if (!previousRunLabel()) return false;
-  try {
-    s.saveGame();
-    const current = localStorage.getItem(currentKey);
-    const old = localStorage.getItem(previousKey);
-    if (!current || !old) return false;
-    try {
-      writePair(old, current);
-      if (s.loadGame()) return true;
-    } catch {
-      // Roll back below. The store keeps its original in-memory snapshot too.
-    }
-    writePair(current, old);
-  } catch {
-    return false;
-  }
-  return false;
 }

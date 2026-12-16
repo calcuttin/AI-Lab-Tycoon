@@ -10,7 +10,8 @@ import { companyNameFrom, defaultCompanyName } from '../data/company';
 import { advanceCare, decide, type Career, type Departure, type Decision } from './employeeCare';
 import { developTeam, lifeOf, onboard, remember, supportTeam, withoutTeammate, type Life, type Support } from './teamStories';
 import { compete, labShare, profileFor, responseTerms, reviewLaunch, rivalHeadline, rivalRecord, rivals, type Reception, type Response } from './valley';
-import { incomingOffer, initialFunding, leverage, negotiate, campaignExit, exitTerms, eventCapital, prestigePreview, backupRun, swapPreviousRun, ownership, roundNames, type Counter, type Funding } from './investors';
+import { incomingOffer, initialFunding, leverage, negotiate, campaignExit, exitTerms, eventCapital, prestigePreview, previousRunLabel, ownership, roundNames, type Counter, type Funding } from './investors';
+import { activateSlot, alternateSlot, saveKey, type SaveSlot } from './saveSlots';
 import { create, type StateCreator, type StoreApi, type UseBoundStore } from 'zustand';
 import { captureHotState, refreshHotStore, type HotStateSnapshot } from './hotState';
 import { projectTypes } from '../data/projectTypes';
@@ -889,8 +890,8 @@ export interface GameState {
   decideChapter: (chapter: number, choice: string) => void;
   hireCandidate: (person: Employee) => boolean;
   initializeGame: (name?: string, founder?: FounderProfile | null) => void;
-  saveGame: () => void;
-  loadGame: () => boolean;
+  saveGame: (slot?: SaveSlot) => void;
+  loadGame: (slot?: SaveSlot) => boolean;
 }
 
 export function isAchievementUnlocked(id: string, state: GameState): boolean {
@@ -2414,7 +2415,9 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     const state = get();
     const next = prestigePreview(state);
     if (next.reason || state.activeEvent || state.meetingOpen) return false;
-    if (!backupRun(state)) {
+    try {
+      state.saveGame();
+    } catch {
       showNotification('Unable to save a recovery copy. Your company is still active.', 'error');
       return false;
     }
@@ -2424,7 +2427,9 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       unlockedAchievements: state.unlockedAchievements,
     });
     try {
-      get().saveGame();
+      const slot = alternateSlot();
+      get().saveGame(slot);
+      activateSlot(slot);
     } catch {
       set(state);
       showNotification('Unable to save New Game+. Your original company is still active.', 'error');
@@ -2437,7 +2442,13 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
   restorePreviousRun: () => {
     const state = get();
     if (state.activeEvent || state.meetingOpen) return false;
-    if (!swapPreviousRun(state)) {
+    try {
+      if (!previousRunLabel()) return false;
+      state.saveGame();
+      const slot = alternateSlot();
+      if (!state.loadGame(slot)) throw new Error('Invalid checkpoint');
+      activateSlot(slot);
+    } catch {
       set(state);
       showNotification('Could not restore the previous run. Your current company is still active.', 'error');
       return false;
@@ -2447,7 +2458,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     return true;
   },
 
-  saveGame: () => {
+  saveGame: (slot) => {
     const state = get();
     const saveData = {
       officeTravel: state.officeTravel.save(),
@@ -2507,12 +2518,12 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       version: '1.2',
       savedAt: new Date().toISOString(),
     };
-    localStorage.setItem('aiLabTycoonSave', JSON.stringify(saveData));
+    localStorage.setItem(saveKey(slot), JSON.stringify(saveData));
   },
   
-  loadGame: () => {
+  loadGame: (slot) => {
     try {
-      const saveData = localStorage.getItem('aiLabTycoonSave');
+      const saveData = localStorage.getItem(saveKey(slot));
       if (!saveData) return false;
       
       const data = JSON.parse(saveData);

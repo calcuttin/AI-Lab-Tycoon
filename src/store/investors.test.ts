@@ -3,6 +3,7 @@ import { gameEvents } from '../data/events';
 import { defaultFounder } from '../data/founder';
 import { generateRandomEmployee } from '../data/recruiting';
 import { useGameStore as store } from './gameStore';
+import { saveKey } from './saveSlots';
 import { exitTerms, incomingOffer, incubatorOwnership, ownership, prestigePreview, previousRunLabel, roadshowDays } from './investors';
 
 const game = store.getState;
@@ -170,8 +171,13 @@ it('gates New Game+ and swaps full snapshots in both directions without compound
   expect(game().prestigeReset()).toBe(false);
   expect(game().employees).toHaveLength(0);
   game().renameCompany('Low Tide');
+  expect(game().loadGame()).toBe(true);
+  expect(game().companyName).toBe('Low Tide');
+  const before = localStorage.getItem('aiLabTycoonSave');
   expect(game().restorePreviousRun()).toBe(true);
+  expect(localStorage.getItem('aiLabTycoonSave')).toBe(before);
   expect(game().companyName).toBe('High Tide');
+  expect(game().employees).toHaveLength(25);
   expect(game().office.size).toBe('campus');
   expect(game().prestigeLevel).toBe(0);
   expect(game().restorePreviousRun()).toBe(true);
@@ -233,18 +239,37 @@ it('preserves a single counter when paused and an ordinary pass still lasts 14 d
   expect(incomingOffer(game().funding, 'none', 14, game(), Math.random)?.round).toBe('seed');
 });
 
-it('keeps both companies if the second storage write fails during a restore', () => {
+it('loads an old pair of saves and keeps writing to the chosen slot after a restart', () => {
+  const record = { money: 80000, currentDate: '2025-01-01', daysPlayed: 10, reputation: 0 };
+  localStorage.setItem('aiLabTycoonSave', JSON.stringify({ ...record, companyName: 'Primary' }));
+  localStorage.setItem('aiLabTycoonPreviousRun', JSON.stringify({ ...record, companyName: 'Second' }));
+  expect(game().loadGame()).toBe(true);
+  expect(game().companyName).toBe('Primary');
+  expect(previousRunLabel()).toBe('Second · Day 11');
+  expect(game().restorePreviousRun()).toBe(true);
+  expect(saveKey()).toBe('aiLabTycoonPreviousRun');
+  game().renameCompany('Second generation');
+  game().initializeGame();
+  expect(game().loadGame()).toBe(true);
+  expect(game().companyName).toBe('Second generation');
+  expect(game().restorePreviousRun()).toBe(true);
+  expect(game().companyName).toBe('Primary');
+  expect(previousRunLabel()).toBe('Second generation · Day 11');
+});
+
+it('keeps both companies if the active slot cannot be switched during a restore', () => {
   campus();
   expect(game().prestigeReset()).toBe(true);
   game().renameCompany('Low Tide');
   const write = Storage.prototype.setItem;
-  let writes = 0;
+  const active = saveKey();
   const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function(this: Storage, key, value) {
-    // The first write snapshots the live company before swapping either slot.
-    if (++writes === 3) throw new Error('Interrupted swap');
+    if (key === 'aiLabTycoonActiveSlot') throw new Error('Interrupted switch');
     write.call(this, key, value);
   });
   expect(game().restorePreviousRun()).toBe(false);
+  expect(saveKey()).toBe(active);
+  expect(game().companyName).toBe('Low Tide');
   spy.mockRestore();
   expect(game().loadGame()).toBe(true);
   expect(game().companyName).toBe('Low Tide');

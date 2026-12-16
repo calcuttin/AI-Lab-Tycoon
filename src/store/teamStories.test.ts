@@ -1,5 +1,6 @@
 import { beforeEach, expect, it } from "vitest";
 import { type Employee, type Project, useGameStore } from "./gameStore";
+import { identitySeed } from "../data/employeeIdentity";
 import { leasePlans } from "../data/walkGrid";
 import { officeSites } from "../data/officeSites";
 import { upgradeOptions } from "../data/officeLayouts";
@@ -201,8 +202,14 @@ it("keeps the office clock and camera through a game save and drops stale travel
   expect(state().officeTravel()).toBeUndefined();
   expect(state().loadGame()).toBe(true);
   expect(state().officeTravel()).toMatchObject({following:people[0].id,travel:{clock:62.43}});
-  save.officeTravel.checkpoint.travel.clock=null;
-  localStorage.setItem("aiLabTycoonSave",JSON.stringify(save));
+  // Corrupt just the clock, retaining the checksum from the valid checkpoint.
+  localStorage.setItem("aiLabTycoonSave",JSON.stringify({
+    currentDate:"2025-01-02",money:75000,reputation:0,researchPoints:0,
+    officeTravel:{
+      version:1,checksum:identitySeed(JSON.stringify(checkpoint)),
+      checkpoint:{...checkpoint,travel:{...checkpoint.travel,clock:null}},
+    },
+  }));
   expect(state().loadGame()).toBe(true);
   expect(state().officeTravel()).toBeUndefined();
 });
