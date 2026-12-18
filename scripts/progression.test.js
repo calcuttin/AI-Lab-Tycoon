@@ -1,3 +1,6 @@
+import { organizationReport, canDirect } from '../src/store/organization';
+import { facilitiesFor } from '../src/data/officeSites';
+import { facilityLevel, zoneOffer } from '../src/store/facilities';
 import { objectiveFor } from '../src/store/strategy';
 import { staffingPlan } from '../src/store/eventStaffing';
 import { trialOffer } from '../src/store/researchTrials';
@@ -52,9 +55,9 @@ function begin(seed, funded, origin, cautious, name) {
   return { prompts, events: () => events };
 }
 
-function play(seed, funded, origin, approach, { headcount=51, prepare=true, postDays=0 } = {}) {
+function play(seed, funded, origin, approach, { headcount=51, prepare=true, postDays=0, manage=false } = {}) {
   const offices = {house:null,small:null,half:null,medium:null,large:null,building:null,campus:null};
-  const stats = { seed, origin, funded, approach, first:null, growth:null, scale:null, unicorn:null, ipo:null,
+  const stats = { directors:0,executives:0,grants:0,renewals:0,upgrades:0,transfers:0,delegated:0,leaseReloads:0, seed, origin, funded, approach, first:null, growth:null, scale:null, unicorn:null, ipo:null,
     auditDay:null,analystDay:null,pitchDay:null,tour:null,valuation:null,preMoney:null,float:null,retained:null,premium:null,analystWork:null,margin:null,pitchGrowth:null,
     campusOpening:null,campusLeave:0,campusLearning:0,campusCare:0, campusRaises:0, closestReviews:null, campusEvents:0, campusStories:0,
     shortfalls:0, peakDebt:0, stops90:0, care:0, skylineCare:0, towerCare:0, batches:0, objectives:0, refinements:0, pilots:0, compute:0, reloads:0, firstYearLaunches:0, cash365:0,
@@ -66,6 +69,46 @@ function play(seed, funded, origin, approach, { headcount=51, prepare=true, post
   const cautious = approach === 'cautious';
   const cadence = cautious ? 5 : 2;
   const { prompts, events } = begin(seed, funded, origin, cautious, 'Road Test');
+  // Once a month, an active CEO invests in capacity and delegates to internal leads.
+  // Use the same cash, grants, installation and staffing actions as Headquarters.
+  function boardMeeting(){
+    const s=game();
+    if(s.office.level<4 || s.debt || s.money<2*financeForecast(s).overhead+30000)return;
+    const act=(department,type,employeeId)=>game().manageOrganization({type,department,employeeId});
+    const {rows}=organizationReport(s);
+    const it=rows.find(row=>row.id==='it');
+    if(it && it.members.length<2){
+      const engineer=rows.find(row=>row.id==='engineering');
+      const staff=engineer.members.find(p=>p!==engineer.leader && canDirect(p));
+      if(staff && engineer.members.length>2 && act('it','assign',staff.id))stats.transfers++;
+    }
+    for(const row of organizationReport(game()).rows){
+      if(!row.members.length)continue;
+      if(!row.leader && row.canLead){
+        const best=row.members.filter(canDirect).sort((a,b)=>b.skills.management-a.skills.management)[0];
+        if(act(row.id,'lead',best.id))stats.directors++;
+      }
+      if(row.canPromote && act(row.id,'promote'))stats.executives++;
+      if(!row.delegated && (row.leader || row.canLead))act(row.id,'delegate');
+      if(row.id==='sales'){
+        if(row.canFund && act(row.id,'fund'))stats.grants++;
+        const org=game().office.organization;
+        if(org?.grants?.sales>game().daysPlayed && !org.renewals?.includes('sales'))act(row.id,'renew');
+      }
+      if(row.id==='sales' && !row.priority && row.staffed)act(row.id,'prioritize');
+    }
+    const facilities=facilitiesFor(s.office.size);
+    const zone=facilities.find(f=>f.area==='compute' && zoneOffer(s.office,f).changes.length) ??
+      facilities.find(f=>f.area==='product' && zoneOffer(s.office,f).changes.length);
+    if(zone){
+      const offer=zoneOffer(game().office,zone);
+      const before=game().money;
+      if(before>=offer.cost+2*financeForecast(game()).overhead && game().upgradeZone(zone.id)){
+        expect(game().money).toBe(before-offer.cost);
+        stats.upgrades++;
+      }
+    }
+  }
   function hire(){
     const s=game();
     const {net,overhead} = financeForecast(s);
@@ -144,11 +187,30 @@ function play(seed, funded, origin, approach, { headcount=51, prepare=true, post
           stats.houseSubscriptions=lease.daily;
           stats.houseDaysPaid=game().subscriptionHistory.filter(amount=>amount>=300).length;
         } else if(lease.next.id==='small')stats.coworkingSales=game().totalRevenueEver;
+        const from = game().office;
         game().upgradeOfficeSize();
         if(game().office.size!==lease.next.id)throw Error('Lease state disagrees with preview');
+        if(manage){
+          const moved=game();
+          moved.saveGame();
+          expect(game().loadGame()).toBe(true);
+          expect(organizationReport(game())).toEqual(organizationReport(moved));
+          const to = game().office;
+          expect(to.size).toBe(lease.next.id);
+          expect(to.installedUpgrades).toEqual(moved.office.installedUpgrades);
+          expect(game().money).toBe(moved.money);
+          stats.leaseReloads++;
+          expect(to.organization?.renewals?.length ?? 0).toBe(0);
+          if(to.size==='campus'){
+            const paid = facilityLevel(from.size,7,from.installedUpgrades);
+            expect(paid).toBeGreaterThan(0);
+            expect(facilityLevel(to.size,10,to.installedUpgrades)).toBe(paid);
+          }
+        }
         offices[lease.next.id]=d;
       }
       if(d>0 && d% (cautious ? 10 : 6)===0)hire();
+      if(manage && d%30===0)boardMeeting();
       replaceDepartures();
       plan(d);
       const current=game();
@@ -232,6 +294,8 @@ function play(seed, funded, origin, approach, { headcount=51, prepare=true, post
     const before=game();
     game().advanceDay();
     const s=game();
+    if(manage)stats.renewals+=s.dailyLogs.at(-1).events.filter(line=>line.includes(' renewed · ')).length;
+    if(manage)stats.delegated+=s.dailyLogs.at(-1).events.filter(line=>/approved paid leave|arranged in-house learning/.test(line)).length;
     if(s.office.size==='campus' && s.activeEvent){
       if(s.activeEvent.id==='campus-launch')stats.campusOpening=d-offices.campus;
       stats.campusEvents++;
@@ -261,6 +325,7 @@ function play(seed, funded, origin, approach, { headcount=51, prepare=true, post
       const before=game();
       before.saveGame();
       if(!game().loadGame()||game().money!==before.money||game().debt!==before.debt||game().leaseStart!==before.leaseStart||game().office.size!==before.office.size||game().daysPlayed!==d+1)throw Error('Reload lost progress');
+      if(manage)expect(organizationReport(game())).toEqual(organizationReport(before));
       expect(game().applied).toEqual(before.applied);
       expect(game().strategy).toEqual(before.strategy);
       expect(game().subscriptionHistory).toEqual(before.subscriptionHistory);
@@ -276,6 +341,7 @@ function play(seed, funded, origin, approach, { headcount=51, prepare=true, post
     for(let i=0;i<postDays;i++){
       prompts();
       game().advanceDay();
+      expect(game().debt).toBe(0);
     }
     game().saveGame();
     expect(game().loadGame()).toBe(true);
@@ -381,6 +447,32 @@ test.runIf(sweep > 0)('42-person teams can skip prep and keep playing after the 
     expect(runs[1].preMoney).toBeGreaterThan(runs[0].preMoney);
   }
 },120000);
+
+test.runIf(sweep > 0)('active directors and upgraded floors support funded and independent IPOs',()=>{
+  const rows=[];
+  for(let i=0;i<Math.min(4,sweep);i++)for(const funded of [false,true]){
+    try{
+      const run=play(26072+i*3001,funded,origins[i],i%2===0?'balanced':'cautious',{manage:true,postDays:60});
+      rows.push(run);
+    }finally{
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  }
+  mkdirSync('output/system-review',{recursive:true});
+  writeFileSync('output/system-review/managed-campaigns.json',JSON.stringify(rows,null,2));
+  for(const r of rows){
+    const detail=JSON.stringify(r);
+    for(const k of ['directors','executives','grants','renewals','upgrades','delegated'])expect(r[k],k+' '+detail).toBeGreaterThan(0);
+    expect(r.ipo,detail).toBeGreaterThan(r.campus);
+    expect(r.ipo,detail).toBeLessThan(3600);
+    expect(r.campus,detail).toBeGreaterThan(1450);
+    expect(r.shortfalls,detail).toBe(0);
+    expect(r.deals>0,detail).toBe(r.funded);
+    expect(r.reloads,detail).toBe(7);
+    expect(r.leaseReloads,detail).toBe(7);
+  }
+},180000);
 
 // Replay the shortcut from the garage playthrough, including two $25k client
 // jobs before the first payroll. Choose qualified applicants from the real pool.

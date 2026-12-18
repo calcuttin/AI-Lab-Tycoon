@@ -1,5 +1,7 @@
 import { campusShuttle, roadZ } from "./campusTransit";
 import { borderPlants, campusWalk } from "./landscaping";
+import { departmentTrim } from "./departmentFloor";
+import { facilityFor } from "../data/officeSites";
 import { loftPlanters } from "../data/floorPlan";
 import { residentialWall } from "./residentialWall";
 import { pavementLight,plantTree,glassPane,windowWall } from "./officeOutlook";
@@ -237,7 +239,7 @@ function tower(o: OfficeObjects, room: THREE.Group, data: OfficeSceneData, w: nu
     }
     o.box(wall, 0, 1.23, 0.28, length, 0.088, 0.1, brass);
   }
-  logo(o, side, -d / 2 + 3, 2.33, 4.8, navy, "Skyline");
+  logo(o, side, -d / 2 + 3, 2.33, 4.8, navy, data.site?.label ?? "Skyline");
   // Three time zones above a walnut credenza.
   o.box(rear, -w / 2 + 3, 0.6, 0.65, 5.4, 1.18, 1.08, "#814626");
   o.box(rear, -w / 2 + 3, 1.22, 0.65, 5.65, 0.11, 1.12, brass);
@@ -348,7 +350,7 @@ function campus(o: OfficeObjects, room: THREE.Group, data: OfficeSceneData, w: n
     o.box(rear,sign*w*.25,4.76,0,w/2,.78,.3,teal);
     for (let i=0; i<6; i++) o.box(rear,sign*(.75+1.5*i),4.65,.16,1.28,.08,.03,ivory).material=o.glow("#ffebad");
   }
-  logo(o, rear, 0, 2.27, 4.2, teal, "Building " + "ABC"[data.site?.wing ?? 0]);
+  logo(o, rear, 0, 2.27, 4.2, teal, data.site?.label ?? "Building A");
   if (data.site && data.site.id !== 5) return;
   const boulevard = d / 2 + 5;
   const spread = w + 6;
@@ -531,7 +533,7 @@ function headquarters(o: OfficeObjects, room: THREE.Group, data: OfficeSceneData
     for(const y of [.29,4.98])o.box(wall,0,y,.23,length,.21,.38,brass);
     for(let i=0;i<24;i++)o.box(wall,-length/2+.17+i*.37,2.55,.19,.08,4.73,.13,"#226257");
   }
-  logo(o,rear,-w/2+4.4,2.75,5.86,teal,"Tower");
+  logo(o,rear,-w/2+4.4,2.75,5.86,teal,data.site?.label ?? "Tower");
 
   // Keep the first pendant clear of the tower lettering from the entry view.
   for(const x of [.85,4.1,7.35]){
@@ -578,7 +580,8 @@ export function buildArchitecture(o: OfficeObjects, room: THREE.Group, data: Off
       });
     });
   }
-  const accent=accents[data.design?.accent??"Original"]||theme.trim;
+  const facility=data.site && facilityFor(data.size,data.site.id);
+  const accent=accents[data.design?.accent??"Original"]||(facility?departmentTrim[facility.area]:theme.trim);
   if(data.site){
     const landing=o.box(room,0,.042,d/2-.5,w-.32,.012,.97,accent);
     landing.material=carpet(o,accent,w-.32,.97);

@@ -1,3 +1,5 @@
+import { renewBudgets, moveOrganization, delegateCare, manageOrganization, restoreOrganization, withOrganizationBonuses, type OrgAction, type Organization } from './organization';
+import { upgradeZoneState } from './facilities';
 import { landmarks } from '../data/valleyIncidents';
 import { floats, milestones as listingMilestones, prepareListing, type PlanChoice, type Float } from './listing';
 import { chooseStrategy, restoreApplied, restoreStrategy, strategyProgress, studyCost, studyWork,
@@ -60,6 +62,13 @@ export {
   type OfficeRoom,
 };
 
+// Use the same staffing, grant dates and equipment in previews as the daily tick.
+export function operatingBonuses(s: GameState) {
+  return withOrganizationBonuses(s, computeCombinedBonuses(
+    calculateRoomBonuses(s.office.rooms), calculateUpgradeBonuses(s.office.installedUpgrades),
+  ));
+}
+
 export interface Employee {
   id: string;
   name: string;
@@ -113,6 +122,7 @@ export interface Office {
   design?: OfficeDesign;
   finishes?: Record<number, Partial<OfficeDesign>>;
   assignments?: Assignments;
+  organization?: Organization;
   floorPlans?: FloorPlans;
   upgrades: {
     computers: number;
@@ -158,6 +168,7 @@ export interface ShippedProduct {
 }
 
 export interface DailyLog {
+  departmentSpend?: number;
   date: string;
   revenue: number;
   expenses: number;
@@ -879,6 +890,8 @@ export interface GameState {
   upgradeOfficeSize: () => void;
   saveFloor: (site:number, items?:Piece[], surfaces?:OfficeDesign['surfaces']) => boolean;
   styleOffice: (change: Partial<OfficeDesign>, site?: number) => void;
+  upgradeZone: (id: string) => boolean;
+  manageOrganization: (action: OrgAction) => boolean;
   assignDepartment: (role: Employee["role"], slot?: string) => void;
   moveEquipment: (from: string, to: string) => boolean;
   // Room system actions (legacy)
@@ -1312,13 +1325,14 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     const prev = officeLayouts[officeOrder.indexOf(state.office.size) - 1];
     if (!prev) return false;
     const { office } = state;
-    const installedUpgrades = relocateOfficeUpgrades(office.installedUpgrades, prev.id);
+    const installedUpgrades = relocateOfficeUpgrades(office.installedUpgrades, prev.id, office.size);
     if (state.employees.length > prev.baseCapacity + calculateUpgradeBonuses(installedUpgrades).capacity) return false;
     const grid = officeGridSizes[prev.id];
     set({
       leaseStart: state.daysPlayed, officeTravel: travelSession(),
       office: { ...office, level: officeOrder.indexOf(prev.id) + 1, size: prev.id,
         floorPlans: undefined, assignments: undefined, finishes: undefined,
+        organization: moveOrganization(office.organization),
         rent: prev.baseRent, installedUpgrades, gridWidth: grid.width, gridHeight: grid.height },
     });
     get().saveGame();
@@ -1368,7 +1382,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     const slotBonuses = calculateUpgradeBonuses(state.office.installedUpgrades || []);
     
     // Combined bonuses (use slot bonuses primarily, fall back to room bonuses)
-    const combinedBonuses = computeCombinedBonuses(roomBonuses, slotBonuses);
+    const combinedBonuses = withOrganizationBonuses(state, computeCombinedBonuses(roomBonuses, slotBonuses));
     
     const projectResult = updateProjectsForDay(state, combinedBonuses, roomBonuses, newDate);
     const {
@@ -1429,8 +1443,8 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       combinedBonuses,
     );
     
-    const care = advanceCare(developTeam(state, afterMorale, completedProjects), updatedProjects,
-      state.departures, newDaysPlayed, state.policy === 'crunch');
+    const care = delegateCare(state.office, advanceCare(developTeam(state, afterMorale, completedProjects), updatedProjects,
+      state.departures, newDaysPlayed, state.policy === 'crunch'), newDaysPlayed);
     const updatedEmployees = care.employees;
 
     const updatedUnlockedTypes = [...state.unlockedProjectTypes, ...newUnlockedProjectTypes];
@@ -1549,12 +1563,15 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       // Market unlocks already have their own notification.
       if (!goal.market) showNotification(milestone, 'success');
     }
+    const renewals = renewBudgets({ office: state.office, employees: updatedEmployees, daysPlayed: newDaysPlayed,
+      money: settlement.money, debt: settlement.debt });
     const dailyLog: DailyLog = {
       date: newDate.toISOString(),
       revenue: totalRevenue,
       expenses: dailyExpenses,
+      ...(renewals && { departmentSpend: settlement.money - renewals.money }),
       projectsCompleted: completedProjects.length,
-      events: [...care.events, ...clientNews, ...labNews,
+      events: [...care.events, ...clientNews, ...labNews, ...(renewals?.events ?? []),
         ...(settlement.shortfall ? [`Outstanding payroll and rent · $${settlement.shortfall.toLocaleString()}`] : []),
         ...(settlement.paid ? [`Debt repaid · $${settlement.paid.toLocaleString()}`] : []),
       ],
@@ -1568,6 +1585,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
           billedOn: dailyLog.date,
           revenue: state.dailyLogs.reduce((sum, log) => sum + log.revenue, 0),
           expenses: dailyExpenses,
+          departmentSpend: state.dailyLogs.reduce((sum, log) => sum + (log.departmentSpend ?? 0), 0),
           projectsCompleted: state.dailyLogs.reduce((sum, log) => sum + log.projectsCompleted, 0),
           events: state.dailyLogs.flatMap((log) => log.events),
         }
@@ -1581,7 +1599,8 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       isPaused: state.isPaused || care.pause,
       researchNodes: unlockedResearch,
       employees: settlement.shortfall ? updatedEmployees.map(e => ({ ...e, morale: Math.max(0, e.morale - 12) })) : updatedEmployees,
-      money: settlement.money, debt: settlement.debt,
+      office: renewals?.office ?? state.office,
+      money: renewals?.money ?? settlement.money, debt: settlement.debt,
       reputation: newReputation,
       strategy: objective?.reward ? { completed: objective.objective.threshold } : state.strategy,
       applied: finished ? null : applied,
@@ -1638,6 +1657,9 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     if (labBonus) showNotification('Lab researcher · +' + labBonus + ' research points', 'success');
     for (const node of unlockedResearch) {
       if (newlyCompletedResearch.includes(node.id)) showNotification(node.name + ' research complete.', 'success');
+    }
+    for (const message of renewals?.events ?? []) {
+      if (message.includes('renewal stopped')) showNotification(message, 'warning');
     }
     for (const message of care.events) showNotification(message, message.endsWith('resigned.') ? 'error' : 'info');
     if (pitch && state.funding.passes > 0) {
@@ -1901,7 +1923,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
   startTrial: (nodeId, kind) => {
     const state = get();
     const node = state.researchNodes.find(n => n.id === nodeId);
-    const bonus = calculateUpgradeBonuses(state.office.installedUpgrades).research;
+    const bonus = operatingBonuses(state).researchBonus;
     const assignment = labSchedule(state, bonus).assignments.get(nodeId);
     if (!node || !assignment) return;
     const terms = trialTerms(node, kind, assignment.rate);
@@ -1978,6 +2000,34 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
     }
   },
   
+  upgradeZone: (id) => {
+    const result = upgradeZoneState(get(), id);
+    if (!result) return false;
+    set(result);
+    get().saveGame();
+    playSound('levelup');
+    return true;
+  },
+
+  manageOrganization: (action) => {
+    const state = get();
+    const result = manageOrganization(state, action);
+    if (!result) return false;
+    // Prepaid programs are cash expenses of the month they were approved.
+    if (action.type === 'fund' && result.money !== undefined) {
+      const amount = state.money - result.money;
+      const log = state.dailyLogs.at(-1) ?? {
+        date: state.currentDate.toISOString(), revenue: 0, expenses: 0, projectsCompleted: 0, events: [],
+      };
+      result.dailyLogs = [...state.dailyLogs.slice(0,-1), {
+        ...log, departmentSpend: (log.departmentSpend ?? 0) + amount,
+      }];
+    }
+    set(result);
+    get().saveGame();
+    return true;
+  },
+
   assignDepartment: (role, slot) => {
     const { office } = get();
     if (slot && !getLayoutById(office.size)?.slots.some(s => s.site && s.type === 'workstation' && s.id === slot)) return;
@@ -2049,8 +2099,9 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
       office: {
         ...state.office,
         size: next.id,
+        organization: moveOrganization(state.office.organization),
         floorPlans: officeSites(state.office.size).length ? state.office.floorPlans : undefined,
-        installedUpgrades: relocateOfficeUpgrades(state.office.installedUpgrades, next.id),
+        installedUpgrades: relocateOfficeUpgrades(state.office.installedUpgrades, next.id, state.office.size),
         level: officeOrder.indexOf(next.id) + 1,
         rent: next.baseRent,
         gridWidth: grid.width,
@@ -2665,6 +2716,7 @@ const createGameState: StateCreator<GameState> = (set, get) => ({
           design: { ...defaultDesign, ...data.office?.design },
           finishes: data.office?.finishes,
           assignments: data.office?.assignments,
+          organization: restoreOrganization(data.office?.organization, data.employees ?? [], daysPlayed),
           floorPlans: data.office?.floorPlans,
           upgrades: data.office?.upgrades ?? { computers: 0, coffeeMachines: 0, serverRacks: 0, meetingRooms: 0, napPods: 0 },
           rent: data.office?.rent ?? 500,

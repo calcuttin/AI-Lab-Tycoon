@@ -1,3 +1,4 @@
+import { organizationSalesBonus, moveOrganization, renewBudgets } from './organization';
 import { companyPhases } from '../data/milestones';
 import { officeLayouts, type OfficeSizeId } from '../data/officeLayouts';
 import type { GameState } from './gameStore';
@@ -44,10 +45,10 @@ export function salesGoal(size: OfficeSizeId, sales: number) {
 // Two slow days in a month won't wipe out weeks of progress.
 export const garageSubscriptions = { daily: 300, days: 28, window: 30 } as const;
 
-type Company = Pick<GameState, 'money' | 'debt' | 'employees' | 'office' | 'shippedProducts' | 'companyPhase'>;
-export function recurringIncome(s: Pick<Company, 'companyPhase' | 'shippedProducts'>) {
+type Company = Pick<GameState, 'money' | 'debt' | 'employees' | 'office' | 'shippedProducts' | 'companyPhase'> & Partial<Pick<GameState, 'daysPlayed'>>;
+export function recurringIncome(s: Pick<Company, 'companyPhase' | 'shippedProducts'> & Partial<Pick<GameState, 'employees'|'daysPlayed'|'office'>>) {
   const multiplier = companyPhases.find(p => p.id === s.companyPhase)?.rewards.passiveIncomeBonus ?? 1;
-  return Math.floor(s.shippedProducts.reduce((sum, p) => sum + launchIncome(p), 0) * multiplier);
+  return Math.floor(s.shippedProducts.reduce((sum, p) => sum + launchIncome(p), 0) * multiplier * (1 + organizationSalesBonus(s)));
 }
 
 export function financeForecast(s: Company & Pick<GameState,'currentDate'>, spend = 0, addedSalary = 0) {
@@ -56,10 +57,49 @@ export function financeForecast(s: Company & Pick<GameState,'currentDate'>, spen
   const today = s.currentDate;
   const days = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate() - today.getDate() + 1;
   const daily = recurringIncome(s);
-  const net = daily * 30 - overhead;
+  const day = s.daysPlayed;
+  const grants = s.office.organization?.grants;
+  const deadlines = grants && day !== undefined && s.office.level >= 4
+    ? new Set(Object.values(grants).filter(end => end > day && end <= day + 30)) : undefined;
+  let subscriptions = daily * 30, reserveReceipts = daily * Math.min(days, 30), renewals = 0;
   const projectedDebtService = Math.min(s.debt, Math.ceil(daily / 2) * (days - 1));
-  const shortfall = Math.max(0, overhead + spend - s.money - daily * days + projectedDebtService);
-  return { days, daily, overhead, net, payroll, shortfall };
+  let shortfall = Math.max(0, overhead + spend - s.money - daily * days + projectedDebtService);
+
+  // A paid program covers the receipt on its last day. Match the daily
+  // loop's collection, payroll and renewal order. Reprice subscriptions
+  // only on expiry dates, never once per employee per forecast day.
+  if (day !== undefined && deadlines?.size) {
+    let office = s.office, rate = daily, cash = s.money - spend, debt = s.debt;
+    const nextPayroll = days + new Date(today.getFullYear(), today.getMonth() + 2, 0).getDate();
+    subscriptions = reserveReceipts = 0;
+    for (let offset = 1; offset <= Math.max(days, 30); offset++) {
+      if (offset <= 30) {
+        subscriptions += rate;
+        if (offset <= days) reserveReceipts += rate;
+      }
+      const bill = offset === days || offset === nextPayroll ? overhead : 0;
+      cash += rate - bill;
+      // A hypothetical purchase can exceed cash on hand. Keep that cost
+      // in the shortfall estimate until the first payroll settles.
+      if (offset >= days || cash >= 0) {
+        const paid = settleCash(cash, debt, rate);
+        if (offset === days) shortfall = paid.shortfall;
+        cash = paid.money;
+        debt = paid.debt;
+      }
+      if (!deadlines.has(day + offset)) continue;
+      // Hold a prospective hire's pay alongside the regular salary reserve.
+      const renewal = renewBudgets({office, employees:s.employees, daysPlayed:day+offset, money:cash-addedSalary, debt});
+      if (renewal) {
+        renewals += cash - addedSalary - renewal.money;
+        cash = renewal.money + addedSalary;
+        office = renewal.office;
+      }
+      if (offset < 30 || days > 30) rate = recurringIncome({...s, office, daysPlayed:day+offset});
+    }
+  }
+  const net = subscriptions - overhead - renewals;
+  return { days, daily, overhead, net, payroll, shortfall, subscriptions, renewals, reserveReceipts };
 }
 
 export function leaseTerms(s: Company & Pick<GameState, 'leaseStart'|'daysPlayed'|'totalRevenueEver'|'currentDate'|'subscriptionHistory'>) {
@@ -67,8 +107,13 @@ export function leaseTerms(s: Company & Pick<GameState, 'leaseStart'|'daysPlayed
   if (!next || next.id === 'hacker_den') return null;
   const req = leases[next.id];
   const lines = new Set(s.shippedProducts.map(p => p.type ?? 'legacy')).size;
-  const { payroll, daily, days } = financeForecast(s);
-  const reserve = Math.max(0, payroll + next.baseRent - daily * Math.min(days, 30));
+  // Paid days carry over. Renewal approvals end on the move and the new
+  // office may unlock supporting departments that change the sales rate.
+  const moved = s.office.organization && {...s.office, size:next.id, level:s.office.level+1,
+    rent:next.baseRent, organization:moveOrganization(s.office.organization)};
+  const forecast = financeForecast(moved ? {...s, office:moved} : s);
+  const daily = moved ? recurringIncome(s) : forecast.daily;
+  const reserve = Math.max(0, forecast.payroll + next.baseRent - forecast.reserveReceipts);
   const target = garageSubscriptions;
   const subscriptions = next.id === 'house' ? {
     label: `Days at $${target.daily}+ in subscriptions`,

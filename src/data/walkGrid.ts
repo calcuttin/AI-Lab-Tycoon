@@ -1,5 +1,5 @@
 import type { Employee, Office } from "../store/gameStore";
-import { starterFurniture, corePieces, furnish, type FloorPlans, accessPoints, obstacles, placementError, widths, type Piece, type Point, type Rect } from "./floorPlan";
+import { starterFurniture, corePieces, stationPlan, furnish, type FloorPlans, accessPoints, obstacles, placementError, widths, type Piece, type Point, type Rect } from "./floorPlan";
 import { officeSites } from "./officeSites";
 import type { OfficeSizeId } from "./officeLayouts";
 
@@ -78,8 +78,9 @@ export function activePlans(office:Office,staff:Employee[]):FloorPlans | undefin
   const cached=layouts.get(office);
   if(cached?.key===key) return cached.plans;
   const plans:FloorPlans={};
+  const seats=stationPlan(office,staff);
   for(const [floor,saved] of Object.entries(office.floorPlans)) {
-    const items=furnish(office.size,corePieces(office,staff,+floor),saved);
+    const items=furnish(office.size,corePieces(office,staff,+floor,seats),saved);
     if(!inspectPlan(office.size,items).error) plans[+floor]=items;
   }
   layouts.set(office,{key,plans});
@@ -87,7 +88,7 @@ export function activePlans(office:Office,staff:Employee[]):FloorPlans | undefin
 }
 
 // Render, animate and edit the same floor, including leases with no saved edits.
-type Lease = Pick<Office,"size"|"installedUpgrades"|"assignments"|"floorPlans">;
+type Lease = Parameters<typeof corePieces>[0];
 type Residents = Parameters<typeof corePieces>[1];
 export function furnishedFloor(office:Lease,staff:Residents,site:number,reset=false) {
   const saved=reset?undefined:office.floorPlans?.[site];
@@ -98,8 +99,12 @@ export function furnishedFloor(office:Lease,staff:Residents,site:number,reset=fa
 export function leasePlans(office:Lease,staff:Residents,custom?:FloorPlans) {
   const ids=officeSites(office.size).map(site=>site.id);
   const plans:FloorPlans={};
+  // Unedited floors must honor private offices on other floors or a tenant
+  // could receive two separate workstations after a department move.
+  const lease={...office,floorPlans:custom};
+  const seats=stationPlan(lease,staff);
   for(const id of ids.length?ids:[0]){
-    plans[id]=custom?.[id]??furnishedFloor(office,staff,id,true);
+    plans[id]=custom?.[id]??furnish(lease.size,corePieces(lease,staff,id,seats), starterFurniture(lease.size,id));
   }
   return plans;
 }

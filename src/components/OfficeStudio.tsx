@@ -103,6 +103,7 @@ export default function OfficeStudio({site,title,wins,close}:{site:number;title:
         size,companyName:state.companyName,upgrades:office.installedUpgrades,
         employees:employees.map(e=>({...e,working:e.id===founderId || state.projects.some(p=>p.team.includes(e.id)),
           workspace:e.id===founderId ? state.founder?.workspace??standardWorkspace : undefined})),
+        organization:office.organization,
         design:office.design??defaultDesign,night:!!office.design?.night,assignments:office.assignments,finishes:office.finishes,
         floorPlans:{[site]:initial.items},launches:totalProjectsCompleted,wins,rounds:funding.deals.length,stake:ownership(funding.deals),
       },site,{select:id=>onSelect(id),move:p=>onMove(p),message:notify});

@@ -1,6 +1,7 @@
 import type { GameState } from '../store/gameStore';
 import { calculateRoomBonuses, calculateUpgradeBonuses, computeCombinedBonuses } from '../store/bonuses';
 import { labSchedule } from '../store/labSchedule';
+import { withOrganizationBonuses } from '../store/organization';
 import { computeProjectDailyProgress } from '../store/projectProgress';
 import { contractStaffing } from './contracts';
 import { contributors } from './contributors';
@@ -56,8 +57,8 @@ function eligible(state: Situation, day: number, weekly: boolean) {
   const roster = contributors(state).filter(e => !e.career?.leaveUntil);
   const upgrades = calculateUpgradeBonuses(office.installedUpgrades ?? []);
   const rooms = calculateRoomBonuses(office.rooms);
-  const combined = computeCombinedBonuses(rooms, upgrades);
-  const plan = labSchedule(state, upgrades.research);
+  const combined = withOrganizationBonuses({ ...state, daysPlayed: day }, computeCombinedBonuses(rooms, upgrades));
+  const plan = labSchedule(state, combined.researchBonus);
   const estimates = projects.map(p => computeProjectDailyProgress(p, roster.filter(e => p.team.includes(e.id)),
     state.policy, office.upgrades.computers, combined, rooms, plan).etaDays).filter(days => days !== null);
   const canStart = money >= projectTypes[0].baseCost && roster.some(e => projects.every(p => !p.team.includes(e.id)));

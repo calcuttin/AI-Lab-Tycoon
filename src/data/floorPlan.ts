@@ -220,17 +220,25 @@ export function deskGrid(slot:UpgradeSlot,count:number,size:OfficeSizeId) {
   return {cols,rows:Math.ceil(count/cols),scale,pitchX,pitchZ,gap};
 }
 
-// Physical desk IDs belong to a studio, even when its occupant changes.
-export function corePieces(office:Pick<Office,"size"|"installedUpgrades"|"assignments"|"floorPlans">, staff:Partial<Pick<Employee,"name"|"role"|"id">>[],site:number) {
+type Lease = Pick<Office,"size"|"installedUpgrades"|"assignments"|"floorPlans"|"organization">;
+type Residents = Partial<Pick<Employee,"name"|"role"|"id">>[];
+// A seating pass covers the whole lease. Reuse it across all twelve floors.
+export function stationPlan(office: Lease, staff: Residents) {
   const areas=getFurnishingAreas(office.size,office.installedUpgrades);
   const desks=areas.filter(s=>s.type==="workstation");
-  const zones=seatPlan(staff,desks,office.assignments);
+  const zones=seatPlan(staff,desks,office.assignments,office);
+  return {areas,desks,zones};
+}
+
+// Physical desk IDs belong to a studio, even when its occupant changes.
+export function corePieces(office: Lease, staff: Residents, site:number, plan=stationPlan(office,staff)) {
+  const {areas,desks,zones}=plan;
   const {size}=office;
   const cubicle=size!=="hacker_den" && size!=="house";
   const minDesks={hacker_den:4,house:6,small:4,half:6,medium:6,large:6,building:4,campus:4}[size];
   const pieces:Piece[]=[];
   for(const slot of areas) {
-    if((slot.site??0)!==site) continue;
+    if((slot.site??0)!==site || (slot.type==="workstation" && slot.id.startsWith("carried-"))) continue;
     const {x,z,spanX,spanZ,turn:preferred}=furnishingBay(office.size,slot);
     if(slot.type==="workstation") {
       const members=zones[desks.indexOf(slot)];

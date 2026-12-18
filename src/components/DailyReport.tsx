@@ -15,16 +15,17 @@ export default function DailyReport() {
 
   const month = new Date(report.date).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   const billedOn = report.billedOn && new Date(report.billedOn).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
-  const net = report.revenue - report.expenses;
+  const net = report.revenue - report.expenses - (report.departmentSpend ?? 0);
   return (
     <Modal title={month + ' · Monthly report'} onClose={close}>
       <div className="modal-body monthly-report">
         <span className="eyebrow">Operating result</span>
         <strong className={net < 0 ? 'loss' : ''}>{dollars(net)}</strong>
-        <p>Sales and contract income less payroll and rent{billedOn && ` billed on ${billedOn}`}.</p>
+        <p>Sales and contract income less {report.departmentSpend ? 'department budgets, ' : ''}payroll and rent{billedOn && ` billed on ${billedOn}`}.</p>
         <dl>
           <div><dt>Revenue</dt><dd>{dollars(report.revenue)}</dd></div>
           <div><dt>Payroll and rent</dt><dd>{dollars(report.expenses)}</dd></div>
+          {!!report.departmentSpend && <div><dt>Department budgets</dt><dd>{dollars(report.departmentSpend)}</dd></div>}
           <div><dt>Products shipped</dt><dd>{report.projectsCompleted}</dd></div>
           <div><dt>Team size</dt><dd>{teamSize}</dd></div>
         </dl>

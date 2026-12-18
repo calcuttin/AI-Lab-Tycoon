@@ -90,8 +90,11 @@ it("moves and rotates a paid furnishing without changing its cost, level or acti
 
 it("saves separate finishes per surface and desk and releases a private office after a departure",()=>{
   game().initializeGame();
-  useGameStore.setState({money:3_000_000,employees:people.slice(0,6)});
+  // Keep the original two people on each of Skyline's three floors.
+  const roles = ["engineer","designer","researcher"] as const;
+  useGameStore.setState({money:3_000_000,employees:people.slice(0,6).map((e,i)=>({...e,role:roles[i%3]}))});
   for(let i=0;i<5;i++) moveEstablishedCompany();
+  game().assignDepartment("engineer","eng_floor");
   const {office,employees}=game();
   const base=furnish("large",corePieces(office,employees,7));
   const owner=base[0].occupantId!;

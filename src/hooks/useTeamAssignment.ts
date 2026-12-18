@@ -1,9 +1,9 @@
 import { useContributors } from "../hooks/useContributors";
 import { useState, useCallback, useMemo } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   calculateRoomBonuses,
-  calculateUpgradeBonuses,
-  computeCombinedBonuses,
+  operatingBonuses,
   useGameStore,
 } from '../store/gameStore';
 import type { Project } from '../store/gameStore';
@@ -28,6 +28,7 @@ export function useTeamAssignment(project: Project | null) {
   const { projects } = workload;
   const policy = useGameStore((state) => state.policy);
   const office = useGameStore((state) => state.office);
+  const combinedBonuses = useGameStore(useShallow(operatingBonuses));
   const updateProject = useGameStore((state) => state.updateProject);
 
   const [isExpanded, setIsExpanded] = useState(false);
@@ -71,8 +72,6 @@ export function useTeamAssignment(project: Project | null) {
       const team = employees.filter((e) => !e.career?.leaveUntil && proj.team.includes(e.id));
       const missing = Math.max(0, minimumStaff(proj) - team.length);
       const roomBonuses = calculateRoomBonuses(office.rooms);
-      const slotBonuses = calculateUpgradeBonuses(office.installedUpgrades || []);
-      const combinedBonuses = computeCombinedBonuses(roomBonuses, slotBonuses);
       const schedule = labSchedule({
         ...workload, projects: [...workload.projects.filter(p => p.id !== proj.id), proj],
       }, combinedBonuses.researchBonus);
@@ -92,7 +91,7 @@ export function useTeamAssignment(project: Project | null) {
         allocation: schedule.projectShares,
       };
     },
-    [employees, office, policy, workload],
+    [employees, office, policy, workload, combinedBonuses],
   );
 
   return {

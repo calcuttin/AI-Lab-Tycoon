@@ -1,11 +1,12 @@
 import { contributors, founderId } from "../data/contributors";
 import { labSchedule, staffedProjects } from "./labSchedule";
-import { officeSites } from "../data/officeSites";
+import { departmentFor } from "../data/departments";
+import { facilityFor, officeSites } from "../data/officeSites";
 import { livePlans } from "../data/walkGrid";
 import { identitySeed } from "../data/employeeIdentity";
 import type { FloorPlans } from "../data/floorPlan";
 import type { InstalledUpgrade, OfficeSizeId } from "../data/officeLayouts";
-import type { Employee, GameState, Project } from "./gameStore";
+import type { Employee, GameState, Office, Project } from "./gameStore";
 
 export type Support = "rest" | "credit" | "introduce";
 export type Life = {
@@ -329,7 +330,7 @@ export function officeMoments(state: Roster): Moment[] {
 }
 
 export function scheduleOffice(roster: Employee[],
-  office:{size:OfficeSizeId;installedUpgrades:InstalledUpgrade[];floorPlans?:FloorPlans},
+  office:Pick<Office,"size"|"installedUpgrades"|"floorPlans"|"organization">,
   plans:FloorPlans,daysPlayed:number, assigned:Project[]=[], mission?:string):Moment[] {
   const employees = roster.filter(e => !e.career?.leaveUntil);
   if (!employees.length) return [];
@@ -398,7 +399,25 @@ export function scheduleOffice(roster: Employee[],
       }
     }else if(byFloor.some(f=>f.staff.length>=4) || distributed){
       if(byFloor.length>1) moments.push(...teamVisits(office.size,byFloor,daysPlayed,jobs));
+      // Use the local IT rotation only after meeting and travel reservations.
+      // A single-person site can still inspect its own rack, then return to work.
       for(const floor of byFloor) {
+        const rack = floor.rooms.find(r=>r.upgradeId==="server_room" || r.upgradeId==="server_closet");
+        if(rack && round%3===1 && facilityFor(office.size,floor.site)?.area==='compute'){
+          const shift=Math.floor(round/3);
+          const crew=floor.staff.filter(e=>departmentFor(e,office)==="it");
+          if(crew.length){
+            const tech=crew[shift%crew.length];
+            const [title,line]=[
+              ["Checking rack temperatures","Let’s check the inlet temperatures before the next training run."],
+              ["Testing the backup","The copy finished. Now I want to see it restore."],
+              ["Tracing a network cable","Found it. Someone labelled both ends ‘other end’."],
+            ][shift%3];
+            moments.push({kind:"server",slotId:rack.slotId,ids:[tech.id],title,line});
+            floor.staff=floor.staff.filter(e=>e!==tech);
+            floor.rooms=floor.rooms.filter(r=>r!==rack);
+          }
+        }
         if(floor.staff.length>=6) moments.push(...floorActivities(floor.staff,floor.rooms,daysPlayed,floor.site,jobs));
         else if(floor.staff.length>=2 && floor.rooms.length) {
           const turn=Math.floor((daysPlayed+floor.site*5)/24);
@@ -427,7 +446,7 @@ export function scheduleOffice(roster: Employee[],
       const work = jobs.get(e.id);
       const key = identitySeed(e.id);
       const fit = personality(e).favorite === kind;
-      const specialist = (kind === "server" && e.role === "engineer") ||
+      const specialist = (kind === "server" && (e.role === "engineer" || departmentFor(e,office)==="it")) ||
         (["meeting", "review", "welcome"].includes(kind) && e.role === "manager");
       const shared = partner && work && jobs.get(partner.id) === work;
       const familiar = partner && (e.life?.bonds[partner.id] ?? 0) >= 6;

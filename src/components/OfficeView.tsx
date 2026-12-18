@@ -1,3 +1,5 @@
+import { ExecutiveOverview } from './ExecutiveOverview';
+import { ZonePanel } from './ZonePanel';
 import { ListingPlan } from './ListingPlan';
 import { studyCost } from '../store/strategy';
 import { trialTerms } from "../store/researchTrials";
@@ -26,7 +28,7 @@ import { CashFlow, LeaseChecklist } from "./CompanyOperations";
 import { leaseTerms } from "../store/operations";
 import { incubatorOwnership } from "../store/investors";
 import { lazy, Suspense, useRef, useState } from "react";
-import { useGameStore, calculateUpgradeBonuses } from "../store/gameStore";
+import { useGameStore, calculateUpgradeBonuses, operatingBonuses } from "../store/gameStore";
 import {
   getUpgradesForSlot,
   getUpgradeById,
@@ -73,6 +75,19 @@ export default function OfficeView({
   const [editing,setEditing]=useState<"plan"|"studio">();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const sites = officeSites(office.size);
+  const managed = office.size === "medium" || !!sites.length;
+  const [architectAt, setArchitectAt] = useState<string>();
+  const architect = !managed || architectAt === office.size;
+  const [executiveOpen,setExecutiveOpen] = useState(false);
+  function chooseSite(id: number) {
+    setSiteId(id);
+    setSelectedId(null);
+  }
+  function visitSite(id: number) {
+    chooseSite(id);
+    setExecutiveOpen(false);
+    requestAnimationFrame(() => panel.current?.scrollIntoView({block: "start"}));
+  }
   const [siteId, setSiteId] = useState<number>();
   const site = sites.find(s=>s.id===(siteId ?? sites[0]?.id));
   const inspector = useRef<HTMLElement>(null);
@@ -96,7 +111,7 @@ export default function OfficeView({
   const layout = officeLayouts.find(l => l.id === office.size)!;
   const bonuses = calculateUpgradeBonuses(office.installedUpgrades || []);
   const areas = getFurnishingAreas(office.size, office.installedUpgrades);
-  const selected = areas.find((s) => s.id === selectedId);
+  const selected = architect ? areas.find((s) => s.id === selectedId) : undefined;
   const installed = office.installedUpgrades.find(
     (u) => u.slotId === selectedId,
   );
@@ -104,7 +119,7 @@ export default function OfficeView({
   const visit = installed && officeMoments({ employees, founder, office, projects, daysPlayed: days })
     .find(m => m.slotId === installed.slotId);
   const desks = areas.filter(a => a.type === "workstation");
-  const seats = seatPlan(roster,desks,office.assignments);
+  const seats = seatPlan(roster,desks,office.assignments,office);
   const occupants = visit ? roster.filter(person => visit.ids.includes(person.id))
     : selected?.type === "workstation" ? seats[desks.indexOf(selected)].filter(e=>!e.career?.leaveUntil) : [];
   const next =
@@ -117,7 +132,8 @@ export default function OfficeView({
       )
     : 0;
   const present = roster.filter(e => !e.career?.leaveUntil);
-  const schedule = labSchedule(workload, bonuses.research);
+  const researchBonus = useGameStore(s => operatingBonuses(s).researchBonus);
+  const schedule = labSchedule(workload, researchBonus);
   const openTrial = workload.researchNodes.some(node =>
     trialTerms(node, "client", schedule.assignments.get(node.id)?.rate ?? 0));
   const latest = useGameStore((s) => s.shippedProducts.at(-1));
@@ -231,8 +247,9 @@ export default function OfficeView({
           <div className="metric-line lilac" />
         </div>
       </div>
+      {(managed || office.size === "half") && <ExecutiveOverview open={executiveOpen} toggle={setExecutiveOpen} visit={visitSite} />}
       <CashFlow projects={() => navigate?.("projects")} contracts={() => navigate?.("contracts")} moved={() => {
-        setSelectedId(null); setSiteId(undefined); setEditing(undefined); setArrival(0);
+        setSelectedId(null); setSiteId(undefined); setEditing(undefined); setArchitectAt(undefined); setArrival(0);
       }} />
       {office.size === "campus" && <ListingPlan openMarket={() => navigate?.("market")} />}
       <div className="hq-grid">
@@ -255,17 +272,21 @@ export default function OfficeView({
               <h2>{layout.name}</h2>
               <Badge>LEVEL {office.level}</Badge>
             </div>
-            {(!sites.length||site) && <div className="design-actions"><Button icon="box" variant="primary" onClick={()=>setEditing("studio")}>Design in 3D</Button>
+            {managed && <Button icon="box" aria-pressed={architect} onClick={()=>{
+              setSelectedId(null);
+              setArchitectAt(architect ? undefined : office.size);
+            }}>{architect ? "Back to zones" : "Architect mode"}</Button>}
+            {architect && (!sites.length||site) && <div className="design-actions"><Button icon="box" variant="primary" onClick={()=>setEditing("studio")}>Design in 3D</Button>
               <Button icon="projects" className="edit-floor" onClick={()=>setEditing("plan")}>Edit floor</Button></div>}
             <span className="muted" title={office.size === "hacker_den" ? "New tables appear as the team grows." : undefined}>
               {employees.length} / {layout.baseCapacity + bonuses.capacity}{" "}
               {office.size === "hacker_den" ? "team spots" : "seats"}{founder && " + founder"}
             </span>
           </div>
-          {(!sites.length || site) && office.floorPlans?.[site?.id??0] && !activePlans(office,roster)?.[site?.id??0] &&
+          {architect && (!sites.length || site) && office.floorPlans?.[site?.id??0] && !activePlans(office,roster)?.[site?.id??0] &&
             <div className="arrival">Using the original layout. Edit this floor to make space for the new desks or equipment.</div>}
           {sites.length > 0 && <FloorDirectory sites={sites} current={site} desks={desks} seats={seats}
-            choose={id=>{setSiteId(id); setSelectedId(null);}} />}
+            choose={chooseSite} />}
           {office.size === "hacker_den" && (
             <div className="garage-view-switch" role="group" aria-label="Office presentation">
               <button type="button" aria-pressed={illustrated} onClick={() => setIllustrated(true)}>Garage view</button>
@@ -284,12 +305,13 @@ export default function OfficeView({
             }
           >
             <OfficeScene
+              architectMode={architect}
               siteId={site?.id ?? 0}
               initiallyOpen={welcome && office.size === "hacker_den"}
-              covered={!!editing || !!previewId || expand || screening}
+              covered={executiveOpen || !!editing || !!previewId || expand || screening}
               wins={wins}
               selectedSlot={selected?.id ?? null}
-              onFounder={onFounder} onSelect={selectArea}
+              onFounder={onFounder} onSelect={architect ? selectArea : undefined}
             />
           </Suspense>}
           <div className="office-footnote">
@@ -299,9 +321,10 @@ export default function OfficeView({
             </span>
             <span>{dollars(office.rent)} monthly rent</span>
           </div>
-          {(!sites.length || site) && <OfficeDesigner site={site} />}
+          {architect && (!sites.length || site) && <OfficeDesigner site={site} />}
+          {!architect && <ZonePanel key={office.size} site={site?.id} choose={chooseSite} />}
           <OfficeJourney ready={canMove} companyName={companyName} onReplay={layout => onScreen?.({ layout, replay: true })} size={office.size} launches={launches} wins={wins} deals={deals.length} onExplore={() => setExpand(true)} />
-          <div className="area-picker">
+          {architect && <div className="area-picker">
             <div className="area-picker-heading">
               <span className="eyebrow">{site?.label ?? "OFFICE AREAS"}</span>
               <button type="button" className="ui-button" onClick={() => setPreviewId("basic_desks")}>Browse all upgrades</button>
@@ -337,7 +360,7 @@ export default function OfficeView({
                 );
               })}
             </div>
-          </div>
+          </div>}
         </section>
         <aside className="hq-inspector">
           <OfferNotice />
@@ -592,6 +615,7 @@ export default function OfficeView({
             <p className="muted">
               {money < next.upgradeCost ? dollars(next.upgradeCost - money) + " more needed" : dollars(money - next.upgradeCost) + " after the move"} · {next.baseCapacity - layout.baseCapacity} more base seats.
               {" "}All installed equipment keeps its level and bonuses.
+              {!!office.organization?.renewals?.length && " Budget renewals stop on moving day. Paid periods stay active."}
             </p>
             <Button
               variant="primary"
@@ -605,6 +629,7 @@ export default function OfficeView({
                 requestAnimationFrame(() => panel.current?.scrollIntoView({block: "start"}));
                 setSelectedId(null);
                 setSiteId(undefined);
+                setArchitectAt(undefined);
                 setExpand(false);
               }}
             >

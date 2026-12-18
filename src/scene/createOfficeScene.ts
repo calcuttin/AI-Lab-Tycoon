@@ -1,3 +1,4 @@
+import type { Office } from "../store/gameStore";
 import type { OfficeCheckpoint } from "../store/officeTravel";
 import { identitySeed } from "../data/employeeIdentity";
 import type { Workspace } from "../data/workspace";
@@ -19,7 +20,9 @@ import { installEquipment } from "./installedEquipment";
 import { angle, equipmentFit, furnishingBay, localPoint, type Piece, type FloorPlans } from "../data/floorPlan";
 import { buildCustomFloor } from "./customFloor";
 import { siteOrigin, storey, transitNetwork } from "./transit";
-import { departments, officeSites, seatPlan, type Assignments, type Site } from "../data/officeSites";
+import { departmentTrim, computeRoom, departmentBay } from "./departmentFloor";
+import { facilityLevel } from "../store/facilities";
+import { departments, facilityFor, officeSites, type Assignments, type Site } from "../data/officeSites";
 import { defaultDesign } from "../data/officeStyles";
 import { campusTrim, officeWidths, floorMaterial } from "./architecture";
 import { batchOffice, OfficeFloor, personalDesk } from "./teamLife";
@@ -51,6 +54,7 @@ export interface OfficeSceneData {
   floorPlans?: FloorPlans;
   finishes?: Record<number, Partial<OfficeDesign>>;
   assignments?: Assignments;
+  organization?: Office["organization"];
   site?: Site;
   upgrades: InstalledUpgrade[];
   employees: { id: string; role?: keyof Assignments; name?: string; portrait?: ModelPortrait; portraitId?:string; workspace?:Workspace; away?: boolean; working: boolean }[];
@@ -86,7 +90,7 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
   const editing=editSite!==undefined;
   const custom=data.floorPlans;
   const floorPlans=editing && custom ? custom : leasePlans({
-    size:data.size, installedUpgrades:data.upgrades, assignments:data.assignments,
+    size:data.size, installedUpgrades:data.upgrades, assignments:data.assignments, organization:data.organization, floorPlans:custom,
   },data.employees,custom);
   data={...data,floorPlans};
   const renderer = new THREE.WebGLRenderer({
@@ -187,7 +191,8 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
   const walls:ReturnType<typeof officeWalls>[]=[];
   let paintShell:ReturnType<typeof palette.shell> | undefined;
   function buildLevel(room:THREE.Group, data:OfficeSceneData) {
-    const trim = accents[data.design?.accent ?? "Original"] || theme.trim;
+    const facility = data.site && facilityFor(data.size,data.site.id);
+    const trim = accents[data.design?.accent ?? "Original"] || (facility ? departmentTrim[facility.area] : theme.trim);
     assets.box(room, 0, -0.23, 0, width + 0.3, 0.46, depth + 0.3, "#52635c");
     const surface=floorMaterial(assets,data.size,data.design?.floor);
     if(garage && (!data.design||data.design.floor==="Original")){
@@ -228,7 +233,7 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
     }
     if (data.site) {
       if (!data.design || data.design.accent==="Original") assets.box(room,0,-.19,depth/2+.18,width+.3,.35,.07,trim);
-      assets.sign(room,data.site.code,"",2.2,.95, -width/2+1.65, .65,depth/2+.24,true);
+      assets.sign(room,data.site.code,facility?.title.toUpperCase() ?? "",2.2,.95, -width/2+1.65, .65,depth/2+.24,true);
     }
     if(editing || data.design?.surfaces) {
       paintShell=palette.shell(room,floor,trim,theme.trim);
@@ -241,8 +246,9 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
   const clickable: THREE.Object3D[] = [];
   const markers = new Map<string, THREE.Mesh>();
   const areas = getFurnishingAreas(data.size, data.upgrades);
-  const workSlots = areas.filter((s) => s.type === "workstation");
-  const zones = seatPlan(data.employees,workSlots,data.assignments);
+  // The studio receives one floor. Use the occupants assigned by the full
+  // lease so private offices on other floors never get allocated a second time.
+  const employeesById = new Map(data.employees.map(employee=>[employee.id,employee]));
   const seats = new Map<string, Seat>();
   const stations = new Map<string, THREE.Group>();
   const privateDesks=new Map<string,ReturnType<OfficeObjects["desk"]>>();
@@ -270,7 +276,8 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
     const floor = floors.find(f=>f.site.id === slot.site) ?? floors[0];
     const parent = floor?.room ?? room;
     const design = {...data.design,...(slot.site ? data.finishes?.[slot.site] : undefined)};
-    const original = data.size==="campus" ? campusTrim[floor?.site.wing ?? 0] : theme.trim;
+    const facility = slot.site ? facilityFor(data.size,slot.site) : undefined;
+    const original = facility ? departmentTrim[facility.area] : data.size==="campus" ? campusTrim[floor?.site.wing ?? 0] : theme.trim;
     const trim = design.surfaces?.trim?.color || accents[design.accent ?? "Original"] || original;
     const plan=floorPlans[slot.site??0];
     const piece=plan?.find(p=>p.id===slot.id);
@@ -292,15 +299,15 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
     if(plan && slot.type==="workstation") marker.visible=false;
     if (slot.type === "workstation") {
       zone.userData.workstations=true;
-      const members = zones[workSlots.indexOf(slot)];
+      const assigned=plan.filter(p=>p.kind==="desk" && p.id.startsWith(slot.id+"/"));
       if (slot.site && !editing) {
         const labels = Object.entries(data.assignments ?? {}).filter(([,id])=>id===slot.id)
           .map(([role])=>departments[role as keyof Assignments]);
         const title = labels.length ? labels.join(" / ") : slot.name;
-        const badge = assets.sign(zone,title.toUpperCase(), members.length + " DESKS ASSIGNED", 2.28,.64,0,.057,spanZ/2+.37,true);
+        const count=assigned.filter(p=>p.occupantId && employeesById.has(p.occupantId)).length;
+        const badge = assets.sign(zone,title.toUpperCase(), count + " DESKS ASSIGNED", 2.28,.64,0,.057,spanZ/2+.37,true);
         badge.rotation.x = -Math.PI/2;
       }
-      const assigned=plan.filter(p=>p.kind==="desk" && p.id.startsWith(slot.id+"/"));
       for (const seat of assigned) {
         const i=Number(seat.id.slice(slot.id.length+1));
         const scale=seat.scale??1;
@@ -317,7 +324,7 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
         if ((garage || data.size==="house") && (!upgrade || upgrade.id==="basic_desks")) {
           if (i === 0 && (!installed || installed.level===1)) deskLamp(assets, desk.group, data.night);
         }
-        const employee = members[i];
+        const employee = seat.occupantId ? employeesById.get(seat.occupantId) : undefined;
         const officeDesk=employee && privateDesks.get(employee.id);
         const home=officeDesk??desk;
         if(employee)personalDesk(assets,home.group,employee,home.standing,!!officeDesk || upgrade?.id==="dev_workstations" || desk.standing,!!officeDesk);
@@ -330,14 +337,17 @@ export function buildOffice(host:HTMLDivElement,data:OfficeSceneData,initiallyOp
       equipment.scale.setScalar(piece?.scale ?? fit.scale);
       stations.set(slot.id,equipment);
       equipment.userData.enclosed=piece?.suite;
-      installEquipment(assets,equipment,data.size,upgrade.id,installed.level,trim,data.night,fit.w);
+      const dataHall=facility?.area==="compute" && piece &&
+        computeRoom(assets,equipment,piece,facilityLevel(data.size,facility.site,data.upgrades),parent.userData.solids);
+      if(!dataHall)installEquipment(assets,equipment,data.size,upgrade.id,installed.level,trim,data.night,fit.w);
       if(piece?.suite){
         const shell=stations.get("shell/"+piece.id)!;
         zone.attach(shell);
       }
       if(piece)register(piece,zone);
     } else if (!garage && !starter) {
-      stageVacantArea(assets,zone,slot,data.size);
+      if(!facility || !departmentBay(assets,zone,data.size,slot,facility,plan,parent.userData.solids))
+        stageVacantArea(assets,zone,slot,data.size);
     }
   }
   const view=officeCamera(renderer,scene,camera);
@@ -361,11 +371,16 @@ export function createOfficeScene(
     bay.door.userData.slotId = "garage-door";
     clickable.push(bay.door);
   }
+  if (!onSelect && onTalk) {
+    // Fixed layouts still allow employee check-ins. Skip the furniture raycasts.
+    clickable.length = 0;
+    renderer.domElement.setAttribute("aria-label","Interactive 3D office. Drag to orbit, scroll to zoom. Select a teammate to check in.");
+  }
   const transit = floors.length ? transitNetwork(assets, room, floors, width,depth) : undefined;
   let enclosed=false;
   const neighbors=data.size==="half"?fifthFloorNeighbors(assets,scene,data.night):undefined;
   const team = stageTeam(assets, room, width, depth, seats, stations, transit);
-  const layout=identitySeed(JSON.stringify([data.size,data.assignments,data.floorPlans,data.upgrades,
+  const layout=identitySeed(JSON.stringify([data.size,data.assignments,data.organization?.members,data.floorPlans,data.upgrades,
     data.employees.map(e=>[e.id,e.role,!!e.away]),[...seats.keys()]]));
   const people=Array.from(team.actors.values(),actor=>actor.group);
   if (onTalk) for (const { group } of team.actors.values()) clickable.push(group);
@@ -411,7 +426,7 @@ export function createOfficeScene(
   const pointer = new THREE.Vector2();
   let down = { x: 0, y: 0 };
   const pick = (event: PointerEvent) => {
-    if (!onSelect) return;
+    if (!onSelect && !onTalk) return;
     const rect = renderer.domElement.getBoundingClientRect();
     pointer.set(
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
@@ -426,7 +441,7 @@ export function createOfficeScene(
       if(hit.object.userData.exterior)return;
       let object: THREE.Object3D | null = hit.object;
       while (object && object.visible) {
-        if (object.userData.employeeId || object.userData.slotId) return object.userData;
+        if (object.userData.employeeId || (onSelect && object.userData.slotId)) return object.userData;
         object = object.parent;
       }
     }
@@ -883,6 +898,15 @@ export function createOfficeScene(
       // against the backboard instead of disappearing into the floor.
       const coffee = garage && data.upgrades.find(u => u.slotId === slotId && u.upgradeId === "coffee_corner");
       const station=stations.get(slotId);
+      if(hold && station?.getObjectByName("Compute aisle")){
+        // Stay inside the entry glass, looking along the actual rack row.
+        // Local coordinates also honor a rotated suite in Architect mode.
+        tourLevel=active()?.site.level;
+        controls.minDistance=.91;
+        const center=station.localToWorld(new THREE.Vector3(0,1.19,.33));
+        const eye=station.localToWorld(new THREE.Vector3(1.93,1.68,1.97));
+        return fly(eye,center,true,true);
+      }
       const aimHeight = coffee ? 1.19+(coffee.level-1)*.11 : station ? 1.16*station.scale.y : .95;
       const center = zone.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,aimHeight,0));
       const distance = coffee ? 3.48 + (coffee.level-1)*.43 : Math.max(4.3, new THREE.Box3().setFromObject(zone).getSize(new THREE.Vector3()).length() * .84);

@@ -109,9 +109,10 @@ export function CashFlow({ contracts, projects, moved }: { contracts: () => void
         <h2>{money(f.net)} {f.net < 0 ? 'net burn' : 'operating surplus'}</h2>
         <p>Assumes today’s subscriptions, staffing and rent. Future launches and client payments are excluded.</p>
         <div className="bonus-list">
-          <div><span>Recurring revenue</span><strong>{money(f.daily * 30)}</strong></div>
+          <div><span>Recurring revenue</span><strong>{money(f.subscriptions)}</strong></div>
           <div><span>Monthly salaries</span><strong>{money(f.payroll)}</strong></div>
           <div><span>Rent</span><strong>{money(s.office.rent)}</strong></div>
+          {!!f.renewals && <div><span>Scheduled budget renewals</span><strong>{money(f.renewals)}</strong></div>}
           <div><span>Cash in the bank</span><strong>{money(cash)}</strong></div>
           <div><span>Outstanding balance</span><strong>{money(debt)}</strong></div>
         </div>
@@ -131,15 +132,15 @@ export function CashFlow({ contracts, projects, moved }: { contracts: () => void
         </div>}
         {previous && <div>
           <h3>Move back to {previous.name}</h3>
-          <p>Save {money(s.office.rent-previous.baseRent)} per month. Keep your equipment. Moving back clears floor plans, finishes and department assignments and restarts your lease term. No refund.</p>
+          <p>Save {money(s.office.rent-previous.baseRent)} per month. Keep your equipment. Moving back clears floor plans, finishes and desk reservations. Budget renewals stop. Department records stay on file. Your lease term restarts. No refund.</p>
           <Button disabled={s.employees.length>capacity} onClick={()=>{
             if(confirm!=='move') return setConfirm('move');
             if(s.downsize()){close();moved();}
           }}>{s.employees.length>capacity ? 'Limited to '+capacity+' staff' : confirm==='move'?'Confirm move and clear layouts':'Downsize office'}</Button>
         </div>}
         {lastReport && <details>
-          <summary>Previous month · {money(lastReport.revenue-lastReport.expenses)} net</summary>
-          <p>{lastReport.projectsCompleted} shipped · {money(lastReport.revenue)} earned · {money(lastReport.expenses)} billed</p>
+          <summary>Previous month · {money(lastReport.revenue-lastReport.expenses-(lastReport.departmentSpend ?? 0))} net</summary>
+          <p>{lastReport.projectsCompleted} shipped · {money(lastReport.revenue)} earned · {money(lastReport.expenses)} payroll and rent{!!lastReport.departmentSpend && " · "+money(lastReport.departmentSpend)+" department budgets"}</p>
           {lastReport.events.map((event,index)=><p key={index}>{event}</p>)}
         </details>}
         <label><input type="checkbox" checked={s.quietReports} onChange={e=>s.setQuietReports(e.target.checked)}/> Only pause for monthly reports when a bill is missed</label>

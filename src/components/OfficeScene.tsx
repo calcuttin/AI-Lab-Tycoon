@@ -7,7 +7,7 @@ import { eastTenant } from "../data/fifthFloor";
 import { useOfficeWalls } from "../hooks/useOfficeWalls";
 import "./people.css";
 import { activePlans } from "../data/walkGrid";
-import { officeSites, seatPlan } from "../data/officeSites";
+import { facilityFor, officeSites, seatPlan } from "../data/officeSites";
 import { getLayoutById } from "../data/officeLayouts";
 import { defaultDesign } from "../data/officeStyles";
 import { demeanor } from "../scene/employeeActing";
@@ -16,7 +16,7 @@ import type { OfficeSizeId, InstalledUpgrade } from "../data/officeLayouts";
 import { relocateOfficeUpgrades } from "../data/officeRelocation";
 import { officeTours } from "../scene/officeTours";
 import { ownership } from "../store/investors";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGameStore } from "../store/gameStore";
 import {
   createOfficeScene,
@@ -31,10 +31,12 @@ export default function OfficeScene({
   onSelect, onFounder,
   wins,
   previewSize,
+  architectMode = true,
   initiallyOpen = false,
   covered,
 }: {
   previewSize?: OfficeSizeId;
+  architectMode?: boolean;
   siteId?: number;
   initiallyOpen?: boolean;
   covered?: boolean;
@@ -53,8 +55,14 @@ export default function OfficeScene({
   const door = useRef(open);
   const [error, setError] = useState(false);
   const session = useGameStore(s=>s.officeTravel);
-  const current = useGameStore((s) => s.office.size);
-  const size = previewSize ?? current;
+  const lease = useGameStore(s=>s.office);
+  const current = lease.size;
+  // Preview the same transferred equipment and private offices used on move-in.
+  const office = useMemo(()=>previewSize ? {
+    ...lease, size:previewSize, floorPlans:officeSites(current).length ? lease.floorPlans : undefined,
+    installedUpgrades:relocateOfficeUpgrades(lease.installedUpgrades,previewSize,current),
+  } : lease,[lease,previewSize,current]);
+  const size = office.size;
   const sites = officeSites(size);
   const [journeys,setJourneys] = useState<JourneyStatus[]>([]);
   const [visitor,setVisitor] = useState("");
@@ -66,9 +74,7 @@ export default function OfficeScene({
   const companyName = useGameStore(s => s.companyName);
   const launches = useGameStore((s) => s.totalProjectsCompleted);
   const deals = useGameStore((s) => s.funding.deals);
-  const upgrades = useGameStore((s) =>
-    JSON.stringify(s.office.installedUpgrades),
-  );
+  const upgrades = JSON.stringify(office.installedUpgrades);
   const previousItems = useRef(upgrades);
   const roster = useContributors();
   const founder = useGameStore(s => s.founder);
@@ -80,12 +86,17 @@ export default function OfficeScene({
     away: !!e.career?.leaveUntil, working: e.id === founderId || jobs.some(p => p.team.includes(e.id)),
   })));
   const day = useGameStore(s => s.daysPlayed);
-  const office = useGameStore(s => s.office);
   const { assignments, finishes } = office;
-  const floorPlans=previewSize ? undefined : activePlans(office,roster);
+  // Rebuild meshes on transfers, never on changes to budgets and policies.
+  const members = JSON.stringify(office.organization?.members??{});
+  const plans=activePlans(office,roster);
+  const floorPlans=useMemo(()=>JSON.stringify(plans),[plans]);
+  const facility=facilityFor(size,siteId);
+  const computeStation=facility?.area==="compute" && office.installedUpgrades.find(item=>
+    facility.fittings[item.slotId]==="server_room" && (item.upgradeId==="server_room" || item.upgradeId==="server_closet"));
   const present = roster.filter(e=>!e.career?.leaveUntil);
   const desks = getLayoutById(size)!.slots.filter(slot=>slot.type==="workstation");
-  const seats = seatPlan(roster,desks,assignments);
+  const seats = seatPlan(roster,desks,assignments,{size,organization:office.organization,floorPlans:plans});
   const person = present.find(e=>e.id===visitor) ?? present[0];
   const home = person && desks[seats.findIndex(team=>team.includes(person))]?.site;
   const destinations = sites.filter(s=>s.id!==home);
@@ -105,8 +116,7 @@ export default function OfficeScene({
   const hostName = roster.find(e=>e.id===journey?.host)?.name;
   const hosting = journeys.some(j=>j.host===person?.id);
   const tracked = roster.find(e => !e.career?.leaveUntil && e.id === following);
-  const moments = officeMoments({ employees, founder, projects: jobs, daysPlayed: day,
-    office: previewSize ? { ...office, size, floorPlans:officeSites(current).length ? office.floorPlans : undefined, installedUpgrades: relocateOfficeUpgrades(office.installedUpgrades, size) } : office });
+  const moments = officeMoments({ employees, founder, projects: jobs, daysPlayed: day, office });
   const plan = JSON.stringify(moments);
   const expressions = JSON.stringify(roster.map(e => [e.id, demeanor(e, day)]));
   const moment: Moment | undefined = tracked
@@ -136,14 +146,15 @@ export default function OfficeScene({
       scene = createOfficeScene(
         host.current,
         {
-          size, companyName,
+          size, companyName, organization: { members:JSON.parse(members) },
           resume:previewSize ? undefined : session(),
           onResume:previewSize ? undefined : setFollowing,
-          upgrades: previewSize ? relocateOfficeUpgrades(JSON.parse(upgrades), previewSize) : JSON.parse(upgrades),
+          upgrades: JSON.parse(upgrades),
           employees: JSON.parse(staff),
-          design, finishes, assignments, floorPlans, night, launches, wins, rounds: deals.length, stake: ownership(deals),
+          design, finishes, assignments, floorPlans:floorPlans ? JSON.parse(floorPlans) : undefined,
+          night, launches, wins, rounds: deals.length, stake: ownership(deals),
         },
-        previewSize ? undefined : (id) => selectRef.current?.(id),
+        previewSize || !architectMode ? undefined : (id) => selectRef.current?.(id),
         toggleDoor,
         door.current,
         previewSize ? undefined : talk,
@@ -185,7 +196,7 @@ export default function OfficeScene({
       scene.dispose();
       controller.current = null;
     };
-  }, [size, previewSize, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, session, deals, talk]);
+  }, [size, previewSize, upgrades, staff, design, night, launches, wins, finishes, assignments, members, architectMode, floorPlans, companyName, session, deals, talk]);
   useEffect(()=>{
     // Close an open bay when the player encloses the room. The independent
     // roller switch still works until the next change of office or wall mode.
@@ -205,7 +216,7 @@ export default function OfficeScene({
   }, [siteId]);
   useEffect(() => {
     if (tour >= 0) controller.current?.focus(tour);
-  }, [tour, size, opaque, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, session, deals]);
+  }, [tour, size, opaque, upgrades, staff, design, night, launches, wins, finishes, assignments, members, architectMode, floorPlans, companyName, session, deals]);
   function finishTour() {
     setFollowing(null);
     setActiveTour(undefined);
@@ -213,17 +224,17 @@ export default function OfficeScene({
   }
   useEffect(() => {
     controller.current?.setSimulation(paused, speed);
-    controller.current?.select(selectedSlot);
-  }, [paused, speed, selectedSlot, size, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, session, deals]);
+    controller.current?.select(architectMode ? selectedSlot : null);
+  }, [paused, speed, selectedSlot, size, upgrades, staff, design, night, launches, wins, finishes, assignments, members, architectMode, floorPlans, companyName, session, deals]);
   useEffect(() => {
     controller.current?.expressions(JSON.parse(expressions));
-  }, [expressions, size, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, session, deals]);
+  }, [expressions, size, upgrades, staff, design, night, launches, wins, finishes, assignments, members, architectMode, floorPlans, companyName, session, deals]);
   useEffect(() => {
     controller.current?.routine(JSON.parse(plan));
-  }, [plan, size, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, session, deals]);
+  }, [plan, size, upgrades, staff, design, night, launches, wins, finishes, assignments, members, architectMode, floorPlans, companyName, session, deals]);
   useEffect(()=>{
     controller.current?.projects(jobs);
-  },[jobs,size,previewSize,upgrades,staff,design,night,launches,wins,finishes,assignments,floorPlans,current,companyName,session,deals,talk]);
+  },[jobs,size,previewSize,upgrades,staff,design,night,launches,wins,finishes,assignments,members,architectMode,floorPlans,companyName,session,deals,talk]);
   function display(kind:"projects"|"photos"){
     setFollowing(null);
     setActiveTour(undefined);
@@ -232,7 +243,7 @@ export default function OfficeScene({
   const trackedId = tracked?.id;
   useEffect(() => {
     if (trackedId) controller.current?.follow(trackedId);
-  }, [trackedId, size, upgrades, staff, design, night, launches, wins, finishes, assignments, floorPlans, current, companyName, session, deals]);
+  }, [trackedId, size, upgrades, staff, design, night, launches, wins, finishes, assignments, members, architectMode, floorPlans, companyName, session, deals]);
   return (
     <>
     <div className={`office-scene ${night ? "is-night" : ""}`}>
@@ -291,7 +302,7 @@ export default function OfficeScene({
       <div className="scene-bottom">
         <span>
           {tracked ? "Following " + tracked.name : "Drag to orbit · Scroll to zoom"}
-          {!previewSize && <><i>·</i> Select a person or area</>}
+          {!previewSize && <><i>·</i> {architectMode ? "Select a person or area" : "Select a teammate"}</>}
         </span>
         <div className="scene-controls">
           {(size==="hacker_den"||size==="house") && (
@@ -328,6 +339,11 @@ export default function OfficeScene({
     {!previewSize && !error && <nav className="office-channels" aria-label="Office displays">
       <button onClick={()=>display("projects")}>Project TV <span>{jobs.length} active</span></button>
       {size==="building" && <button onClick={()=>display("photos")}>Team photos</button>}
+      {computeStation && <button onClick={()=>{
+        setFollowing(null);
+        setActiveTour(undefined);
+        controller.current?.showUpgrade(computeStation.slotId,true);
+      }}>Inspect server aisle</button>}
       {size==="campus" && journeys.filter(j=>(j.outside || j.shuttle) && (!j.riders || j.riders[0]===j.id)).map(j=>{
         const group = j.riders ?? [j.id];
         const names = group.map(id=>roster.find(p=>p.id===id)?.name).join(", ");

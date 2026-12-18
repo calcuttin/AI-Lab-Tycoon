@@ -57,6 +57,8 @@ describe('upgrade photographs', () => {
     await act(async () => root.render(<OfficeView />));
     const layout = host.querySelector('[data-testid="3d-layout"]');
     expect(layout).not.toBeNull();
+    expect(button('Edit floor')).toBeUndefined();
+    act(() => button('Architect mode').click());
     act(() => button('Server Room').click());
     expect(host.querySelector('[data-testid="3d-layout"]')).toBe(layout);
     expect(host.querySelector('[aria-label="Server Room inspection"] img')?.getAttribute('src')).toContain('/server_room-1600.jpg');

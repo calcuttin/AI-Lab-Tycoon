@@ -139,7 +139,9 @@ it.each([8, 12, 36])("staggers room handoffs and gives all %i people time at the
 
 it.each(["large","building","campus"] as const)("keeps %s visits separate from local shifts and rotates the visitors",size=>{
   const count=size==="large"?61:size==="building"?145:169;
-  const employees=Array.from({length:count},(_,i)=>({...people[i%3],id:"staff"+i}));
+  // A team of only engineers would have no reason to work in the HQ wing.
+  const roles=["engineer","researcher","manager","designer"] as const;
+  const employees=Array.from({length:count},(_,i)=>({...people[i%3],id:"staff"+i,role:roles[i%roles.length]}));
   const office={...state().office,size,installedUpgrades:[]};
   const plans=leasePlans(office,employees);
   const sites=officeSites(size);

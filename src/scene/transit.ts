@@ -269,23 +269,27 @@ export function transitNetwork(o: OfficeObjects, scene: THREE.Group, floors: Flo
       for(const {column,walk,wait,state,parts} of travelers){
         const lane=column*gap;
         wait(muster,"Waiting for group",0);
-        walk(new V(x+lane,.06,boulevard-.68),undefined,"Crossing plaza");
         if(outside==="Walking together"){
-          // Two parallel lanes with a U-turn well inside the paved promenade.
+          // Align both walkers after turning onto the promenade. Each follows
+          // a distinct radius around the bend and they swap sides going home.
           const sign=a.site.wing===2?-1:1;
-          const end=x+sign*11;
-          walk(new V(x+lane,.06,boulevard+sign*(.62+lane)),undefined,outside,.79);
-          walk(new V(end,.06,boulevard+sign*(.62+lane)),undefined,outside,9);
+          const begin=x+sign*.68,end=x+sign*11,radius=.62+sign*lane;
+          walk(new V(x+lane,.06,boulevard-1.30),undefined,"Crossing plaza");
+          walk(new V(begin,.06,boulevard-radius),undefined,outside,.79);
+          walk(new V(end,.06,boulevard-radius),undefined,outside,9);
           const start=state.time;
           state.time+=1.72;
           parts.push({start,end:state.time,phase:outside,sample:u=>{
             const theta=u*Math.PI;
-            return {position:new V(end+sign*Math.sin(theta)*(.62+lane),.06,
-              boulevard+sign*((.62+lane)*Math.cos(theta))),angle:sign*Math.PI/2+theta,gait:1};
+            return {position:new V(end+sign*Math.sin(theta)*radius,.06,
+              boulevard-radius*Math.cos(theta)),angle:sign*(Math.PI/2-theta),gait:1};
           }});
-          state.here=new V(end,.06,boulevard-sign*(.62+lane));
-          walk(new V(x+lane,.06,boulevard-sign*(.62+lane)),undefined,outside,9);
+          state.here=new V(end,.06,boulevard+radius);
+          walk(new V(begin,.06,boulevard+radius),undefined,outside,9);
+          walk(new V(x-lane,.06,boulevard-.06),undefined,outside,.79);
+          walk(new V(x-lane,.06,edge-.77),undefined,"Crossing plaza");
         }else{
+          walk(new V(x+lane,.06,boulevard-.68),undefined,"Crossing plaza");
           const bx=x+direction*benchX+lane;
           walk(new V(bx,.06,boulevard+.66),undefined,"Crossing plaza",4.2);
           const seat=new V(bx,.06,boulevard+benchZ-.07);
@@ -299,11 +303,14 @@ export function transitNetwork(o: OfficeObjects, scene: THREE.Group, floors: Flo
               seated,gait:0};
           }});
           walk(new V(bx,.06,boulevard+.35),undefined,"Crossing plaza");
+          walk(new V(x+lane,.06,boulevard-.96),undefined,"Crossing plaza");
+          walk(new V(x+lane,.06,edge-.77),undefined,"Crossing plaza");
         }
-        walk(new V(x+lane,.06,boulevard-.96),undefined,"Crossing plaza");
-        walk(new V(x+lane,.06,edge-.77),undefined,"Crossing plaza");
       }
-      if(a.site.level)lift(ground[a.site.wing],a,true);
+      if(a.site.level){
+        if(outside==="Walking together")for(const r of travelers)r.column*=-1;
+        lift(ground[a.site.wing],a,true);
+      }
     }else if(a.site.wing===b.site.wing)lift(a,b,false);
     else {
       if(a.site.level)lift(a,ground[a.site.wing],false);

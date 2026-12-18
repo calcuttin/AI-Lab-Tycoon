@@ -1,6 +1,6 @@
 import { AppliedLab } from './ExpansionOptions';
 import ResearchTrial from './ResearchTrial';
-import { calculateUpgradeBonuses, researchBoost, useGameStore } from '../store/gameStore';
+import { operatingBonuses, researchBoost, useGameStore } from '../store/gameStore';
 import { labSchedule, researchCount } from '../store/labSchedule';
 import { useWorkload } from '../hooks/useWorkload';
 import { projectTypes } from '../data/projectTypes';
@@ -13,7 +13,7 @@ export default function ResearchTree({ navigate }: { navigate: (view: View) => v
   const capacity = researchCount(workload);
   const money = useGameStore(s => s.money);
   const points = useGameStore(s => s.researchPoints);
-  const bonus = useGameStore(s => calculateUpgradeBonuses(s.office.installedUpgrades ?? []).research);
+  const bonus = useGameStore(s => operatingBonuses(s).researchBonus);
   const paused = useGameStore(s => s.isPaused);
   const { assignments, labBonus } = labSchedule(workload, bonus);
   const lead = assignments.get('applied') ?? (workload.applied ? undefined :

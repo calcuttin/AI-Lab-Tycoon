@@ -15,6 +15,7 @@ function specialty(origin: Origin, label: string, effects: EventChoice['effects'
 export const landmarks = new Set([
   'garage-heater', 'dryer-cycle', 'porch-robot', 'bathroom-booth', 'lobby-gong', 'floor-wifi',
   'marquee', 'lobby-piano', 'building-names', 'campus-museum', 'campus-goose', 'campus-loop',
+  'founder-desk', 'lost-subsidiary', 'corner-offices',
   'campus-launch', 'campus-traffic', 'campus-bell', 'ticker-poll', 'practice-tour',
 ]);
 const beforeListing = new Set(['campus-bell', 'ticker-poll', 'practice-tour']);
@@ -138,6 +139,41 @@ export const valleyIncidents: GameEvent[] = [
       option('host', 'Host a joint product clinic', { money: -1600, researchPoints: 7 }, 'The angel turns out to be an excellent beta tester.'),
     ]),
 
+  incident('medium', 'meeting-audit', 'The Meeting About Meetings',
+    'Operations booked a weekly hour to cut meeting time. The first agenda item is choosing a better weekly hour.', [
+      option('cancel', 'Return the hour to the team', { boostMorale: 4 }, 'The cancellation gets more reactions than the product launch.'),
+      option('sample', 'Run a two-week experiment', { researchPoints: 4 }, 'The team discovers that every meeting has a natural end when the room is booked by someone else.'),
+    ], true),
+  incident('large', 'gpu-invite', 'An Extremely Happy Birthday',
+    'IT traces a full rack of busy GPUs to one birthday invitation. Each guest gets a personalized video of a cake learning their name.', [
+      option('quota', 'Have IT set limits for personal projects', { researchPoints: 5 }, 'The next cake runs on a laptop. It still sings in four languages.'),
+      option('show', 'Sponsor a demo at the team lunch', { money: -2600, boostMorale: 6 }, 'The cake gets a standing ovation and a surprisingly good performance review.'),
+    ], true),
+  incident('large', 'corner-offices', 'Two Directors, One View',
+    'Two department heads have claimed the same corner office. One brought a lease plan. The other brought a sofa.', [
+      option('share', 'Turn it into a shared project room', { boostMorale: 5 }, 'The sofa stays. So does a remarkably productive prototype team.'),
+      option('rent', 'Let clients book the view', { money: 3400, boostMorale: -2 }, 'The sofa is now the first piece of furniture to meet its quarterly target.'),
+    ], true),
+  incident('building', 'attendance', 'Eleven Lunches',
+    'The cafeteria served eleven lunches all week. People Operations wants everyone back at their desks. The chef would like someone to try the soup first.', [
+      option('survey', 'Ask the team what would bring them in', { researchPoints: 4 }, 'The answers include mentoring, whiteboards and a soup that casts a shadow.'),
+      option('lunch', 'Fund a weekly team lunch', { money: -4500, boostMorale: 6 }, 'The team turns up early. Three remote workers want the recipe.'),
+    ], true),
+  incident('building', 'founder-desk', 'The First Desk',
+    'Facilities marked the original garage desk for disposal. Your earliest hire peeled off the sticker and left a note about the first product you shipped.', [
+      option('save', 'Keep it in the lobby', { reputation: 5, boostMorale: 3 }, 'New hires start taking their first team photo beside the coffee stain.'),
+      option('reuse', 'Give it to a local student startup', { reputation: 8 }, 'They send back a photo of their first prototype on the same scratched surface.'),
+    ], true),
+  incident('campus', 'lost-subsidiary', 'A Small Accounting Discovery',
+    'Finance found a tiny subsidiary in an old asset purchase. Its only product is a browser extension that closes tabs when your boss walks by.', [
+      option('open', 'Publish the code and wind it down', { researchPoints: 6 }, 'The first patch adds support for people who work from home with cats.'),
+      option('sell', 'Sell the extension to a productivity startup', { money: 14500, reputation: -2 }, 'The buyer immediately rebrands it as Focus Enterprise.'),
+    ]),
+  incident('campus', 'reorg', 'All New Department Names',
+    'A consultant wants to rename every department. Engineering will become the Office of Making Things Work. Legal has requested a narrower definition of work.', [
+      option('decline', 'Keep the names and give everyone Friday afternoon off', { boostMorale: 4 }, 'The consultant invoices you for organizational stability.'),
+      option('test', 'Test the names on new hires', { researchPoints: 5 }, 'Four of five new hires think the Office of Growth is in charge of the plants.'),
+    ], true),
   incident('medium', 'office-bees', 'The Garden Loft Has a Queen',
     'A swarm has settled outside the loft windows. A regional beekeeper wants access. A visiting investor wants to know how you got so many active users.', [
       option('hive', 'Sponsor a rooftop hive', { money: -2800, reputation: 7 }, 'The first jar of honey is labeled Small Batch Inference.'),

@@ -1,0 +1,31 @@
+.zone-panel {
+  padding: 16px 20px; background: #1b241f; color: #f2f5e9; border-top: 1px solid var(--line);
+  font-size: 14px; line-height: 1.5; font-variant-numeric: tabular-nums;
+}
+.zone-select, .zone-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; }
+.zone-select { justify-content: space-between; }
+.zone-select select {
+  min-width: 0; max-width: 100%; padding: 8px 10px; font: inherit; background: #28362f;
+  color: #f2f5e9; border: 1px solid #526359; border-radius: 7px; color-scheme: dark;
+}
+.zone-summary { margin-top: 14px; }
+.zone-summary b { display: block; font-size: 16px; font-weight: 550; }
+.zone-summary > svg, .zone-benefits dd { color: var(--accent); }
+.zone-summary > .ui-button { margin-left: auto; }
+.zone-summary > span, .zone-quote .zone-warning { color: #ffcd88; }
+.zone-level { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #ccd6cc; }
+.zone-level i { width: 20px; height: 5px; border-radius: 2px; background: #536153; }
+.zone-level i:last-of-type { margin-right: 5px; }
+.zone-level i[data-filled=true] { background: var(--accent); }
+.zone-panel > small { display: block; margin-top: 10px; font-size: 13px; color: #bac9bd; }
+.zone-quote { font-size: 14px; font-variant-numeric: tabular-nums; }
+.zone-quote dl { display: grid; gap: 7px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.zone-quote dl > div { display: flex; justify-content: space-between; gap: 12px; }
+.zone-quote dt { color: #bac9bd; }
+.zone-quote dd { text-align: right; margin: 0; }
+.zone-quote .modal-actions { flex-wrap: wrap; }
+@media(max-width:580px) {
+  .zone-panel { padding: 14px; }
+  .zone-select select, .zone-summary > .ui-button { width: 100%; }
+  .zone-quote .modal-actions .ui-button { white-space: normal; }
+}

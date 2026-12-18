@@ -1,6 +1,7 @@
 import { Group, Vector3 } from "three";
 import { expect, it, vi } from "vitest";
 import { officeSites } from "../data/officeSites";
+import { departmentIds, departmentUnlocked } from "../data/departments";
 import { founderMember } from "../data/contributors";
 import { defaultFounder } from "../data/founder";
 import { angle, hallwaySpans, localPoint, obstacles, roomSeats, widths, type FloorPlans } from "../data/floorPlan";
@@ -115,10 +116,18 @@ it("uses an available coworker's desk for a visit and turns the chair back after
   expect(team.trips.get("guest")?.journey?.target.code).toBe("F7");
 });
 
-it.each(["building","campus"] as const)("runs a scheduled %s desk visit and return without player input",size=>{
+// A roster of engineers now clusters near its home desks. Staff the full
+// company to exercise all three buildings and the ground and upper levels.
+function fullLease(size:"building"|"campus"){
   const founder=founderMember(defaultFounder);
   const staff=[founder,...Array.from({length:size==="campus"?168:144},(_,i)=>({...founder,id:"staff"+i}))];
-  const office={size,installedUpgrades:[]};
+  const departments=departmentIds.filter(id=>departmentUnlocked(id,size));
+  const members=Object.fromEntries(staff.slice(1).map((p,i)=>[p.id,departments[i%departments.length]]));
+  return {staff,office:{size,installedUpgrades:[],organization:{members}}};
+}
+
+it.each(["building","campus"] as const)("runs a scheduled %s desk visit and return without player input",size=>{
+  const {staff,office}=fullLease(size);
   const plans=leasePlans(office,staff);
   const appointment=scheduleOffice(staff,office,plans,2).find(m=>m.visitSite)!;
   const {o,scene,network,floors,width,depth}=setup(size,plans);
@@ -319,9 +328,7 @@ it("reserves seats across both legs and leaves time to alight before boarding",(
 });
 
 it.each([0,76])("takes three pairs outside on day %i, uses real bench seats and returns to the same desks once",day=>{
-  const founder=founderMember(defaultFounder);
-  const staff=[founder,...Array.from({length:168},(_,i)=>({...founder,id:"staff"+i}))];
-  const office={size:"campus" as const,installedUpgrades:[]};
+  const {staff,office}=fullLease("campus");
   const plans=leasePlans(office,staff);
   const breaks=scheduleOffice(staff,office,plans,day).filter(m=>m.outside);
   expect(breaks.map(m=>m.outside!.activity).sort()).toEqual(["Bench break","Lunch outside","Walking together"]);
@@ -337,6 +344,7 @@ it.each([0,76])("takes three pairs outside on day %i, uses real bench seats and 
   expect(team.trips.size).toBe(6);
   const seen=new Set<string>();
   const lifted=new Set<string>();
+  let abreastSeconds=0;
   for(let t=0;t<114;t+=.25){
     team.tick(t);
     if(t%5===0)team.plan(breaks);
@@ -348,6 +356,7 @@ it.each([0,76])("takes three pairs outside on day %i, uses real bench seats and 
       if(sample.phase==="Walking together"){
         if(Math.abs(pa.x-pb.x)>.01)continue;
         expect(Math.abs(pa.z-pb.z)).toBeGreaterThan(.6);
+        abreastSeconds+=.25;
       }else{
         if(sample.seated!==1)continue;
         expect(pa.z).toBeCloseTo(depth/2+5+benchZ-.07);
@@ -358,6 +367,7 @@ it.each([0,76])("takes three pairs outside on day %i, uses real bench seats and 
     }
   }
   expect(seen.size).toBe(3);
+  expect(abreastSeconds).toBeGreaterThan(17);
   expect(lifted.size).toBe(day===0?0:3);
   expect(team.journeys()).toEqual([]);
   for(const [id,position] of homes)expect(team.actors.get(id)!.group.position.equals(position)).toBe(true);

@@ -1,3 +1,5 @@
+import { organizationReport } from '../store/organization';
+import { departmentFor } from '../data/departments';
 import { PayrollWarning } from './CompanyOperations';
 import { useState } from "react";
 import {
@@ -78,6 +80,7 @@ export default function EmployeesPanel({ navigate }: { navigate?: (view: View) =
   const capacity =
     getLayoutById(office.size)!.baseCapacity +
     calculateUpgradeBonuses(office.installedUpgrades).capacity;
+  const departments = office.level >= 4 ? organizationReport({ office, employees, daysPlayed: day }).rows : [];
   const payroll = employees.reduce((sum, e) => sum + e.salary, 0);
   const terms = candidate && signingTerms(candidate, founder);
   const findCandidate = (role: Employee['role'] | '', pool = source) => {
@@ -149,9 +152,11 @@ export default function EmployeesPanel({ navigate }: { navigate?: (view: View) =
         <div className="employee-grid">
           {employees.map((employee) => {
             const project = projects.find((p) => p.team.includes(employee.id));
+            const dept = departments.find(r => r.id === departmentFor(employee,office));
             return (
               <article className="employee-card" key={employee.id}>
                 <Identity employee={employee} />
+                {dept && <div className="person-tag">{dept.leader?.id === employee.id ? dept.title : dept.name + (dept.leader ? ' · Reports to ' + dept.leader.name : '')}</div>}
                 <Background person={employee} />
                 <div className="person-tag">{personality(employee).name} · {Math.round(lifeOf(employee).energy)}% energy</div>
                 <p className="employee-quote">“{thought(employee, day, projects)}”</p>
